@@ -1,0 +1,55 @@
+Ask the owner for a credential, wait for the answer and print it
+
+Usage: countersign request [OPTIONS] --credential <NAME> --purpose <WORDS> --for <DURATION>
+
+Options:
+      --credential <NAME>
+          The name of the credential to ask for
+
+      --purpose <WORDS>
+          Why you ask, in words the owner reads on the approval page
+
+      --for <DURATION>
+          How long the approval lasts once given, such as 30m or 2h, at most 8h
+
+      --session <NAME>
+          The agent session that asks, which may hold three pending requests
+          
+          [default: default]
+
+      --port <PORT>
+          The port of the countersign server on localhost
+          
+          [default: 8471]
+
+      --key-file <FILE>
+          The requester key file [default: $XDG_STATE_HOME/countersign/requester-key]
+
+      --json
+          Print the result as a JSON document. The default prints text.
+
+      --fields <FIELD>
+          Print only these comma-separated fields, in this order. The default prints the compact columns.
+
+      --full
+          With --json, print every field of every row. The default prints only the fields of the columns.
+
+      --no-input
+          Fail instead of asking a question
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Examples:
+  countersign request --credential COUNTERSIGN_DUMMY --purpose 'Try the approval flow' --for 2h
+          Ask for the dummy credential for 2 hours and print it once approved
+
+Notes:
+  The link prints on stderr. Only the dummy's value prints.
+
+Columns:
+  id          The request's ID.
+  credential  The credential's name.
+  value       The credential's value. countersign prints it for the dummy credential only.
+
+Effects: additive, not idempotent, closed-world.

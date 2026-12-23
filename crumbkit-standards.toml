@@ -1,0 +1,83 @@
+# countersign's adoption map of crumbkit's standard (docs/standards/adoption.md
+# of https://github.com/crumbkit/crumbkit). `standards` names the crumbkit
+# version that countersign-cli names and that version's release tag commit.
+
+schema = "crumbkit/adoption/v1"
+standards = { version = "0.7.1", commit = "5c121d5a11b5c73074773f4fd4a8b9b3c924a0fa" }
+
+# crates/countersign-cli/Cargo.toml names crumbkit and crumbkit-usage, and
+# crumbkit-test as a dev-dependency, which the crumbkit profile covers.
+profiles = ["crumbkit", "crumbkit-usage"]
+
+[[binding]]
+rule = "KIT-1"
+owners = ["crates/countersign-cli/src/cli.rs", "crates/countersign-cli/src/lib.rs"]
+checks = ["check_mounts, through crumbkit_test::conventions! in crates/countersign-cli/tests/conventions.rs"]
+note = "cli.rs mounts commands list, schemas list and schemas show with crumbkit's argument types, and lib.rs prints their documents through crumbkit::finish."
+
+[[binding]]
+rule = "KIT-2"
+owners = ["crates/countersign-cli/src/lib.rs", "crates/countersign-cli/src/flow.rs"]
+checks = ["check_help, check_document_ids and check_listings, through crumbkit_test::conventions! in crates/countersign-cli/tests/conventions.rs"]
+note = "countersign_cli::run_from parses with crumbkit::parse_from and prints every result through crumbkit::finish. request, wait and withdraw print the documents countersign/request/v1, countersign/wait/v1 and countersign/withdraw/v1. `request` also writes one line with the approval link on standard error before it waits, because the caller must see the link while the command waits for the owner."
+
+[[binding]]
+rule = "KIT-3"
+owners = ["crates/countersign-cli/src/failure.rs"]
+checks = ["review of each new code's area, and the failure tests in crates/countersign-cli/tests/end_to_end.rs, which provoke the denied, withdrawn, refused, not_dummy and unreachable codes against a real server"]
+note = "Every failure of the countersign command is a variant of CommandError, which derives crumbkit's Failure. Each code's area is a noun of countersign's domain: key_file, server, credentials, requests or release. A refusal from the server carries the server's own code in the field server_code."
+
+[[binding]]
+rule = "KIT-4"
+owners = ["crates/countersign-cli/tests/golden/schemas"]
+checks = ["check_schema_goldens, through crumbkit_test::conventions! in crates/countersign-cli/tests/conventions.rs"]
+note = "Each document's schema is pinned in a golden file under crates/countersign-cli/tests/golden/schemas."
+
+[[binding]]
+rule = "KIT-5"
+owners = ["crates/countersign-cli/src/cli.rs"]
+checks = ["check_help, check_effects and check_examples, through crumbkit_test::conventions! in crates/countersign-cli/tests/conventions.rs"]
+note = "Every visible leaf has an example, its effects and its document. withdraw is destructive and takes no --yes, an opt-out that tests/golden/opt-outs.txt lists with its reason: withdraw ends only a pending request that the same requester made, which the owner could refuse anyway."
+
+[[binding]]
+rule = "KIT-6"
+owners = ["crates/countersign-cli/tests/conventions.rs"]
+checks = ["crumbkit_test::conventions! runs every crumbkit-test check, and check_opt_outs pins the opt-outs in crates/countersign-cli/tests/golden/opt-outs.txt and opt-outs.json"]
+note = "One Suite holds every check's inputs, and each opt-out is an Allow with a reason. The suite skips check_recoveries and check_twins, as the exception below says."
+
+[[binding]]
+rule = "KIT-7"
+owners = ["crumbkit-standards.toml", "crates/countersign-cli/Cargo.toml"]
+checks = ["review: `profiles` names crumbkit and crumbkit-usage, the crumbkit crates with a profile that countersign-cli names in its [dependencies]"]
+note = "No other package of the workspace names a crumbkit crate."
+
+[[binding]]
+rule = "KIT-8"
+owners = ["crates/countersign-cli/src/main.rs"]
+checks = ["each_run_appends_one_line_that_self_runs_export_prints in crates/countersign-cli/tests/usage_log.rs, which runs the built command with XDG_STATE_HOME set to a temporary folder and reads one line for each run from <folder>/countersign/usage.jsonl"]
+note = "countersign is the one binary of the repository. main.rs starts the usage log before it parses, and COUNTERSIGN_USAGE_LOG=off turns the log off. The approval test in tests/end_to_end.rs checks that the log never holds the released value."
+
+[[binding]]
+rule = "KIT-9"
+owners = ["clippy.toml"]
+checks = ["check_process_starts, through crumbkit_test::conventions! in crates/countersign-cli/tests/conventions.rs"]
+note = "The countersign command starts no child process. Only its tests start the built binary."
+
+[[binding]]
+rule = "KIT-USE-1"
+owners = ["crates/countersign-cli/src/main.rs"]
+checks = ["review of main.rs, and each_run_appends_one_line_that_self_runs_export_prints in crates/countersign-cli/tests/usage_log.rs, which finds the line of a run that parsing refuses"]
+note = "main.rs calls crumbkit_usage::start before countersign_cli::run parses. countersign's own code does not end on a signal, so it uses start."
+
+[[binding]]
+rule = "KIT-USE-2"
+owners = ["crates/countersign-cli/src/cli.rs", "crates/countersign-cli/src/lib.rs"]
+checks = ["check_mounts, through crumbkit_test::conventions! in crates/countersign-cli/tests/conventions.rs, and self_usage_reports_the_runs_in_the_log in crates/countersign-cli/tests/usage_log.rs"]
+note = "cli.rs mounts self usage, self figures list, self runs list and self runs export with crumbkit-usage's argument types and documents, and takes the help leaf of self usage from crumbkit_usage::self_usage_leaf!."
+
+[[exception]]
+rule = "KIT-6"
+paths = ["crates/countersign-cli/tests/conventions.rs"]
+owner = "the owner"
+reason = "The convention suite skips check_recoveries and check_twins as whole checks, because every code except a usage refusal comes from a call to a countersign server with an enrolled passkey, and crumbkit-test runs these checks without one. tests/end_to_end.rs provokes the codes against a real server in their place."
+correction = "a later change gives check_recoveries and check_twins a test server, or crumbkit-test comes to run a check with a declared precondition"

@@ -1,0 +1,99 @@
+# countersign's clippy configuration: the entries of the base and service
+# profiles of the Rust standards (baseline/clippy/base.toml and
+# baseline/clippy/service.toml), each reason naming its owning module.
+#
+# - The clock: crates/countersign-core/src/clock.rs reads the time and
+#   sleeps for every crate (BASE-5, BASE-11).
+# - Locks: crates/countersign-core/src/lock.rs takes every std::sync lock
+#   (BASE-50).
+# - Tasks: crates/countersign-server/src/tasks.rs spawns every task (SVC-1).
+# - Files: crates/countersign-cli/src/key_file.rs reads the requester key,
+#   and the example crates/countersign-server/examples/local.rs writes it,
+#   each under #[expect] with a reason.
+# - The network: crates/countersign-cli/src/client.rs owns the HTTP client,
+#   and crates/countersign-server/src/listen.rs binds the listeners.
+# - The standard streams: crumbkit's output owns those of the countersign
+#   command; the example writes its setup code and log under #[expect].
+
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-dbg-in-tests = true
+allow-print-in-tests = true
+allow-indexing-slicing-in-tests = true
+too-many-lines-threshold = 150 # BASE-10
+max-fn-params-bools = 3 # BASE-16
+
+disallowed-methods = [
+    # BASE-6
+    { path = "std::env::var", reason = "read the environment snapshot that main takes" },
+    { path = "std::env::var_os", reason = "read the environment snapshot that main takes" },
+    { path = "std::env::vars", reason = "only the entry point captures the environment" },
+    { path = "std::env::vars_os", reason = "only the entry point captures the environment" },
+    { path = "std::env::set_var", reason = "build a snapshot in the test instead" },
+    { path = "std::env::remove_var", reason = "build a snapshot in the test instead" },
+    { path = "std::env::current_dir", reason = "read the directory from the snapshot" },
+    { path = "std::env::set_current_dir", reason = "pass the directory to the operation instead" },
+    # BASE-5: the clock, owned by countersign-core's clock.rs.
+    { path = "std::time::Instant::now", reason = "countersign-core's clock.rs reads the time (BASE-5)" },
+    { path = "std::time::SystemTime::now", reason = "countersign-core's clock.rs reads the time (BASE-5)" },
+    { path = "tokio::time::Instant::now", reason = "countersign-core's clock.rs reads the time (BASE-5)", allow-invalid = true },
+    { path = "jiff::Timestamp::now", reason = "countersign-core's clock.rs reads the time (BASE-5)", allow-invalid = true },
+    { path = "jiff::Zoned::now", reason = "countersign-core's clock.rs reads the time (BASE-5)", allow-invalid = true },
+    # BASE-5: the file system.
+    { path = "std::fs::read", reason = "read the requester key through countersign-cli's key_file.rs" },
+    { path = "std::fs::read_to_string", reason = "read the requester key through countersign-cli's key_file.rs" },
+    { path = "std::fs::read_dir", reason = "countersign reads no directory" },
+    { path = "std::fs::write", reason = "only the example writes a file, the requester key" },
+    { path = "std::fs::File::open", reason = "read the requester key through countersign-cli's key_file.rs" },
+    { path = "std::fs::File::create", reason = "only the example writes a file, the requester key" },
+    { path = "std::fs::File::options", reason = "only the example writes a file, the requester key" },
+    { path = "std::fs::OpenOptions::new", reason = "only the example writes a file, the requester key" },
+    { path = "tokio::fs::read", reason = "read the requester key through countersign-cli's key_file.rs", allow-invalid = true },
+    { path = "tokio::fs::read_to_string", reason = "read the requester key through countersign-cli's key_file.rs", allow-invalid = true },
+    { path = "tokio::fs::read_dir", reason = "countersign reads no directory", allow-invalid = true },
+    { path = "tokio::fs::write", reason = "only the example writes a file, the requester key", allow-invalid = true },
+    { path = "tokio::fs::File::open", reason = "read the requester key through countersign-cli's key_file.rs", allow-invalid = true },
+    { path = "tokio::fs::File::create", reason = "only the example writes a file, the requester key", allow-invalid = true },
+    { path = "tokio::fs::OpenOptions::new", reason = "only the example writes a file, the requester key", allow-invalid = true },
+    # BASE-5: the network.
+    { path = "std::net::TcpStream::connect", reason = "connect through countersign-cli's client.rs" },
+    { path = "std::net::TcpStream::connect_timeout", reason = "connect through countersign-cli's client.rs" },
+    { path = "tokio::net::TcpStream::connect", reason = "connect through countersign-cli's client.rs", allow-invalid = true },
+    { path = "std::net::TcpListener::bind", reason = "bind through countersign-server's listen.rs" },
+    { path = "tokio::net::TcpListener::bind", reason = "bind through countersign-server's listen.rs", allow-invalid = true },
+    # BASE-5 and CLI-1: the standard streams.
+    { path = "std::io::stdin", reason = "read through crumbkit's output" },
+    { path = "std::io::stdout", reason = "write through crumbkit's output" },
+    { path = "std::io::stderr", reason = "write through crumbkit's output, or log through tracing" },
+    # BASE-7
+    { path = "std::process::exit", reason = "return the exit code from main so destructors run" },
+    # BASE-11
+    { path = "std::thread::sleep", reason = "wait for an observable signal, or sleep in countersign-core's clock.rs" },
+    { path = "tokio::time::sleep", reason = "wait for an observable signal, or sleep in countersign-core's clock.rs", allow-invalid = true },
+    # SVC-1: countersign-server's tasks.rs spawns every task and owns it.
+    { path = "std::thread::spawn", reason = "spawn through countersign-server's tasks.rs, which joins or aborts" },
+    { path = "tokio::spawn", reason = "spawn through countersign-server's tasks.rs, which joins or aborts", allow-invalid = true },
+    { path = "tokio::task::spawn", reason = "spawn through countersign-server's tasks.rs, which joins or aborts", allow-invalid = true },
+    { path = "tokio::task::spawn_blocking", reason = "spawn through countersign-server's tasks.rs, which joins or aborts", allow-invalid = true },
+    # BASE-50: countersign-core's lock.rs takes every std::sync lock.
+    { path = "std::sync::Mutex::lock", reason = "countersign-core's lock.rs takes every std::sync lock (BASE-50)" },
+    { path = "std::sync::Mutex::try_lock", reason = "countersign-core's lock.rs takes every std::sync lock (BASE-50)" },
+    { path = "std::sync::Mutex::into_inner", reason = "countersign-core's lock.rs takes every std::sync lock (BASE-50)" },
+    { path = "std::sync::PoisonError::into_inner", reason = "countersign-core's lock.rs takes every std::sync lock (BASE-50)" },
+    { path = "std::sync::RwLock::read", reason = "countersign-core's lock.rs takes every std::sync lock (BASE-50)" },
+    { path = "std::sync::RwLock::write", reason = "countersign-core's lock.rs takes every std::sync lock (BASE-50)" },
+]
+
+# SVC-12: countersign keeps its stores in memory and calls no external
+# service, so no client type is listed.
+disallowed-types = []
+
+# BASE-5: the standard-stream macros. BASE-7: countersign's only error crate
+# is thiserror, which has no untyped-error macro.
+disallowed-macros = [
+    { path = "std::println", reason = "write through crumbkit's output" },
+    { path = "std::eprintln", reason = "write through crumbkit's output, or log through tracing" },
+    { path = "std::print", reason = "write through crumbkit's output" },
+    { path = "std::eprint", reason = "write through crumbkit's output, or log through tracing" },
+]

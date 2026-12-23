@@ -1,0 +1,42 @@
+End a request that is still pending
+
+Usage: countersign withdraw [OPTIONS] <ID>
+
+Arguments:
+  <ID>
+          The request's ID, which `request` prints in its link
+
+Options:
+      --port <PORT>
+          The port of the countersign server on localhost
+          
+          [default: 8471]
+
+      --key-file <FILE>
+          The requester key file [default: $XDG_STATE_HOME/countersign/requester-key]
+
+      --json
+          Print the result as a JSON document. The default prints text.
+
+      --fields <FIELD>
+          Print only these comma-separated fields, in this order. The default prints the compact columns.
+
+      --full
+          With --json, print every field of every row. The default prints only the fields of the columns.
+
+      --no-input
+          Fail instead of asking a question
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Examples:
+  countersign withdraw Hk3x9QmZt2bW7cVnR4pLsA
+          End pending request Hk3x9QmZt2bW7cVnR4pLsA
+
+Columns:
+  id          The request's ID.
+  credential  The credential's name.
+  state       The request's state: pending, approved, denied, expired, withdrawn or completed.
+
+Effects: destructive, not idempotent, closed-world.

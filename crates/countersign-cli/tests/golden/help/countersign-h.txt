@@ -1,0 +1,16 @@
+Ask the owner to approve a credential with a passkey, and receive it
+
+Usage: countersign [OPTIONS] <COMMAND>
+
+Ask for a credential and wait for it:  request
+Follow or end a request:               wait, withdraw
+Explore the commands:                  commands, schemas
+Review how countersign is used:        self
+
+Options:
+  -h, --help     Print help (see more with '--help')
+  -V, --version  Print version
+
+Global flags: --json, --fields <FIELD>, --long, --full, --no-input. `countersign --help` describes them.
+Topics: exit-codes. `countersign help <TOPIC>` prints one.
+Next: countersign <COMMAND> -h

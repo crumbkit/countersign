@@ -1,0 +1,21 @@
+Report what the usage log shows about how countersign is used
+
+Usage: countersign self usage [OPTIONS]
+
+Options:
+      --since <DURATION>        How far back to read the usage log, such as 12h, 7d or 2w [default: 7d]
+      --log <FILE>              Read this usage log instead of the tool's own
+      --exclude-program <NAME>  Leave out the runs that a program with this name marked, such as a test runner
+  -h, --help                    Print help (see more with '--help')
+
+Examples:
+  countersign self usage
+  countersign self usage --since 1d
+
+Notes:
+  The usage log is usage.jsonl in countersign's folder of the state directory, such as ~/.local/state/countersign/usage.jsonl
+  COUNTERSIGN_USAGE_LOG=off turns countersign's usage log off, and so does any value other than 1, on, true or yes
+
+Effects: read-only, closed-world.
+Global flags: --json, --fields <FIELD>, --full, --no-input. `countersign self usage --help` describes them.
+Next: countersign self usage --help explains each column.

@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "countersign/wait/v1",
+  "description": "A request's state once it is no longer pending, with no value.",
+  "type": "object",
+  "properties": {
+    "data": {
+      "$ref": "#/$defs/RequestState"
+    },
+    "dry_run": {
+      "description": "Present, and true, when the run was a dry run that changed nothing.",
+      "const": true
+    },
+    "schema": {
+      "description": "The id of this document.",
+      "const": "countersign/wait/v1"
+    }
+  },
+  "required": [
+    "schema",
+    "data"
+  ],
+  "$defs": {
+    "RequestState": {
+      "description": "A request's state, with no value.",
+      "type": "object",
+      "properties": {
+        "credential": {
+          "description": "The credential's name.",
+          "type": "string"
+        },
+        "id": {
+          "description": "The request's ID.",
+          "type": "string"
+        },
+        "state": {
+          "description": "The request's state: pending, approved, denied, expired, withdrawn or\ncompleted.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "credential",
+        "state"
+      ]
+    }
+  }
+}

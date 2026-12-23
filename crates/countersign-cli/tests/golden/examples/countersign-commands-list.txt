@@ -1,0 +1,17 @@
+PATH                           ABOUT
+countersign                    Ask the owner to approve a credential with a passkey, and receive it
+countersign request            Ask the owner for a credential, wait for the answer and print it
+countersign wait               Wait until a request is no longer pending and print its state
+countersign withdraw           End a request that is still pending
+countersign commands           List countersign's commands
+countersign commands list      List the commands, with their arguments and examples
+countersign schemas            Show the schemas of the documents that countersign prints
+countersign schemas list       List the documents that countersign prints
+countersign schemas show       Print the JSON Schema of one document
+countersign self               Report how countersign has been used on this machine
+countersign self usage         Report what the usage log shows about how countersign is used
+countersign self figures       The figures of each command
+countersign self figures list  Print the figures of each command
+countersign self runs          The runs in the usage log
+countersign self runs list     Print the runs, grouped by session
+countersign self runs export   Print every line of the usage log
