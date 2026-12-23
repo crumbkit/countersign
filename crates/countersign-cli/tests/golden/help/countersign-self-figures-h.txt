@@ -1,0 +1,12 @@
+The figures of each command
+
+Usage: countersign self figures [OPTIONS] <COMMAND>
+
+Commands:
+  list  Print the figures of each command
+
+Options:
+  -h, --help  Print help (see more with '--help')
+
+Global flags: --json, --fields <FIELD>, --long, --full, --no-input. `countersign self figures --help` describes them.
+Next: countersign self figures <COMMAND> -h

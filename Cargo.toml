@@ -1,0 +1,132 @@
+[workspace]
+resolver = "3"
+members = [
+  "crates/countersign-contract",
+  "crates/countersign-core",
+  "crates/countersign-passkey",
+  "crates/countersign-server",
+  "crates/countersign-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/crumbkit/countersign"
+# LIB-4: the minimum supported Rust version equals the toolchain pin in
+# rust-toolchain.toml.
+rust-version = "1.100.1"
+# The first release does not publish to crates.io.
+publish = false
+
+[workspace.dependencies]
+countersign-contract = { path = "crates/countersign-contract", version = "0.1.0" }
+countersign-core = { path = "crates/countersign-core", version = "0.1.0" }
+countersign-passkey = { path = "crates/countersign-passkey", version = "0.1.0" }
+countersign-server = { path = "crates/countersign-server", version = "0.1.0" }
+
+# base64url for request IDs, keys, setup codes and the release.
+base64 = "0.22.1"
+# Random bytes for request IDs, setup codes, the requester key and the
+# dummy credential.
+getrandom = { version = "0.4.4", features = ["sys_rng"] }
+# HPKE (RFC 9180): the server encrypts a release to the public key that the
+# request carries. X25519, HKDF-SHA256 and ChaCha20-Poly1305 only.
+hpke = { version = "0.15.3", default-features = false, features = ["alloc", "x25519", "chacha", "getrandom"] }
+# The SHA-256 digest of a request's exact bytes.
+sha2 = "0.10.9"
+# BASE-24: the dummy value, the setup code and the requester key are held
+# in types whose Debug prints a placeholder.
+secrecy = "0.10.3"
+# Constant-time comparison of the requester key and the setup code.
+subtle = "2.6.1"
+# Times on every read (`now: Timestamp`), and the page's local times.
+jiff = { version = "1.0.0", default-features = false, features = ["std", "serde"] }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.145"
+schemars = { version = "1.2.3", features = ["derive"] }
+thiserror = "2.0.17"
+# Passkey registration and authentication, with user verification required.
+# The half-finished check state stays in the server's store, never in the
+# browser, which is why the danger-allow-state-serialisation feature is on.
+webauthn-rs = { version = "=0.6.3", default-features = false, features = ["danger-allow-state-serialisation"] }
+url = "2.5.7"
+
+# The HTTP server, on Tokio.
+tokio = "1.48.0"
+hyper = "1.8.1"
+hyper-util = "0.1.18"
+http = "1.4.0"
+http-body-util = "0.1.3"
+bytes = "1.11.0"
+tracing = { version = "0.1.41", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "0.3.20", default-features = false, features = ["fmt", "std"] }
+
+# The countersign command.
+clap = { version = "4.5.53", default-features = false, features = ["derive", "error-context", "help", "std", "suggestions", "usage"] }
+crumbkit = { version = "=0.7.1", features = ["derive"] }
+crumbkit-usage = "=0.7.1"
+# The HTTP client of the countersign command, for http://localhost only, so
+# no TLS feature is on.
+reqwest = { version = "0.13.5", default-features = false }
+
+# Test-only.
+crumbkit-test = "=0.7.1"
+# A software passkey drives the passkey tests in place of Touch ID.
+webauthn-authenticator-rs = { version = "=0.6.3", default-features = false, features = ["softpasskey"] }
+tempfile = "3.23.0"
+# Test-only: the user-verification policy that a test lowers on the client
+# side, which webauthn-rs's prelude does not export.
+webauthn-rs-proto = "=0.6.3"
+
+# BASE-27: an integer overflow panics in a release build as it does in a
+# debug build.
+[profile.release]
+overflow-checks = true
+
+# The [workspace.lints] tables of the base and library profiles of the Rust
+# standards (baseline/lints/base.toml and baseline/lints/library.toml).
+
+[workspace.lints.rust]
+unsafe_code = "forbid"                 # BASE-3
+unreachable_pub = "warn"               # BASE-8
+missing_debug_implementations = "warn"
+missing_docs = "deny"                  # LIB-2
+
+[workspace.lints.rustdoc]
+broken_intra_doc_links = "deny" # LIB-2
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+allow_attributes = "deny"                # BASE-2
+allow_attributes_without_reason = "deny" # BASE-2
+unwrap_used = "deny"                     # BASE-4
+expect_used = "deny"                     # BASE-4
+panic = "deny"                           # BASE-4
+todo = "deny"                            # BASE-4
+unimplemented = "deny"                   # BASE-4
+dbg_macro = "deny"                       # BASE-4
+unreachable = "deny"                     # BASE-4
+indexing_slicing = "deny"                # BASE-4
+cast_possible_truncation = "deny"        # BASE-12
+cast_sign_loss = "deny"                  # BASE-12
+cast_possible_wrap = "deny"              # BASE-12
+cast_precision_loss = "deny"             # BASE-12
+cast_lossless = "deny"                   # BASE-12
+disallowed_methods = "deny"              # BASE-5, BASE-6, BASE-7, BASE-11
+disallowed_types = "deny"                # BASE-5
+disallowed_macros = "deny"               # BASE-5, BASE-7
+print_stdout = "deny"                    # BASE-5
+print_stderr = "deny"                    # BASE-5
+mod_module_files = "deny"                # BASE-9
+too_many_lines = "deny"                  # BASE-10
+wildcard_imports = "deny"                # BASE-13
+enum_glob_use = "deny"                   # BASE-13
+ref_option = "deny"                      # BASE-14
+needless_for_each = "deny"               # BASE-15
+fn_params_excessive_bools = "deny"       # BASE-16
+wildcard_enum_match_arm = "deny"         # BASE-56
+match_wildcard_for_single_variants = "deny" # BASE-56
+missing_errors_doc = "deny"              # LIB-2
+missing_panics_doc = "deny"              # LIB-2
+must_use_candidate = "deny"              # LIB-3

@@ -1,0 +1,46 @@
+# Dependabot opens the pull requests that move a project's pins (BASE-26,
+# BASE-58). Each ecosystem gets one grouped pull request a week for version
+# updates, and one grouped pull request for security updates as soon as an
+# alert is raised (crumbkit/standards repo-standards REPO-2 to REPO-4). The
+# 7-day cooldown proposes a release only once it is 7 days old; it does not
+# apply to security updates. GitHub offers no security updates for
+# rust-toolchain, so its entry has no security group.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      cargo:
+        patterns: ["*"]
+      cargo-security:
+        applies-to: security-updates
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    # The project moves the shared lane's commit by hand, together with its
+    # map's `standards.commit` (adoption.md).
+    ignore:
+      - dependency-name: crumbkit/rust-standards
+    groups:
+      github-actions:
+        patterns: ["*"]
+      github-actions-security:
+        applies-to: security-updates
+        patterns: ["*"]
+  - package-ecosystem: rust-toolchain
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      rust-toolchain:
+        patterns: ["*"]

@@ -1,0 +1,52 @@
+# countersign's cargo-deny configuration: the Rust standards' baseline
+# (baseline/deny.toml, BASE-18), with one licence exception for each crate
+# version that needs another licence.
+
+[graph]
+all-features = true
+
+# BASE-29: each ignored advisory names its ID, why it does not apply and the
+# date by which it is reviewed again.
+[advisories]
+ignore = []
+
+[licenses]
+allow = [
+  "Apache-2.0",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "MIT",
+  "Unicode-3.0",
+  "Zlib",
+]
+confidence-threshold = 0.93
+# A small dependency tree uses only some of the allowed licences.
+unused-allowed-license = "allow"
+# webauthn-rs and the crates it is built from are MPL-2.0. countersign uses
+# them unmodified from crates.io, which MPL-2.0 permits in a project of any
+# licence: the copyleft covers only changes to their own files.
+exceptions = [
+  { crate = "webauthn-rs@0.6.3", allow = ["MPL-2.0"] },
+  { crate = "webauthn-rs-core@0.6.3", allow = ["MPL-2.0"] },
+  { crate = "webauthn-rs-proto@0.6.3", allow = ["MPL-2.0"] },
+  { crate = "webauthn-attestation-ca@0.6.3", allow = ["MPL-2.0"] },
+  { crate = "crypto-glue@0.2.3", allow = ["MPL-2.0"] },
+]
+
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+# SVC-12: countersign keeps its stores in memory and calls no external
+# store or service, so no crate is banned.
+deny = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

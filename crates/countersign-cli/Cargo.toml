@@ -1,0 +1,49 @@
+[package]
+name = "countersign-cli"
+description = "The countersign command, which asks the owner to approve a credential and receives it encrypted to a key that only it holds"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "countersign"
+path = "src/main.rs"
+
+[dependencies]
+# countersign is a binary, so it chooses clap's user-facing features.
+clap.workspace = true
+countersign-contract.workspace = true
+countersign-core.workspace = true
+# countersign parses its command line and prints its results and failures
+# with crumbkit, and keeps a usage log with crumbkit-usage.
+crumbkit.workspace = true
+crumbkit-usage.workspace = true
+jiff.workspace = true
+# The HTTP client, for http://localhost only.
+reqwest.workspace = true
+schemars.workspace = true
+secrecy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+# One current-thread runtime for the HTTP client and the waits between reads.
+tokio = { workspace = true, features = ["rt", "net", "time"] }
+
+[dev-dependencies]
+countersign-core = { workspace = true, features = ["testing"] }
+countersign-passkey.workspace = true
+countersign-server.workspace = true
+crumbkit-test.workspace = true
+bytes.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time", "io-util", "process"] }
+url.workspace = true
+webauthn-authenticator-rs.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,28 @@
+[package]
+name = "countersign-passkey"
+description = "countersign's passkey verifier over webauthn-rs, with user verification required"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+countersign-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+url.workspace = true
+webauthn-rs.workspace = true
+
+[dev-dependencies]
+countersign-core = { workspace = true, features = ["testing"] }
+serde_json.workspace = true
+url.workspace = true
+webauthn-authenticator-rs.workspace = true
+webauthn-rs.workspace = true
+webauthn-rs-proto.workspace = true
+
+[lints]
+workspace = true

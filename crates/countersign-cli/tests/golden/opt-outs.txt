@@ -1,0 +1,57 @@
+countersign has 9 opt-outs from the conventions and sets 1 budget.
+
+examples/run: countersign request
+  Reason: it calls a countersign server with an enrolled passkey; tests/end_to_end.rs runs it against one
+  Cost: The examples are not run, so help can show an example that fails.
+  Cost: The command's output weight counts 0 bytes, so its path weight is too low.
+
+examples/run: countersign wait
+  Reason: it calls a countersign server with an enrolled passkey; tests/end_to_end.rs runs it against one
+  Cost: The examples are not run, so help can show an example that fails.
+  Cost: The command's output weight counts 0 bytes, so its path weight is too low.
+
+examples/run: countersign withdraw
+  Reason: it calls a countersign server with an enrolled passkey; tests/end_to_end.rs runs it against one
+  Cost: The examples are not run, so help can show an example that fails.
+  Cost: The command's output weight counts 0 bytes, so its path weight is too low.
+
+examples/run: countersign self usage
+  Reason: the output names the day the report starts, which changes every day, and tests/usage_log.rs checks the log without the day
+  Cost: The examples are not run, so help can show an example that fails.
+  Cost: The command's output weight counts 0 bytes, so its path weight is too low.
+
+examples/run: countersign self figures list
+  Reason: the output names the day the report starts, which changes every day, and tests/usage_log.rs checks the log without the day
+  Cost: The examples are not run, so help can show an example that fails.
+  Cost: The command's output weight counts 0 bytes, so its path weight is too low.
+
+examples/run: countersign self runs list
+  Reason: the output names the day the report starts, which changes every day, and tests/usage_log.rs checks the log without the day
+  Cost: The examples are not run, so help can show an example that fails.
+  Cost: The command's output weight counts 0 bytes, so its path weight is too low.
+
+effects/yes: countersign withdraw
+  Reason: withdraw ends only a pending request that the same requester made, which the owner could refuse on the page anyway, so a confirmation protects nothing
+  Cost: An agent without a terminal cannot run the command, or the command runs without asking anyone.
+
+suite/skip: Check::Recoveries
+  Reason: every code but a usage refusal comes from a call to a countersign server, so tests/end_to_end.rs provokes them against a real server
+  Cost: No test checks this check's rules anywhere in the tool, so a change that breaks one of them passes unnoticed and an agent meets the broken convention.
+
+suite/skip: Check::Twins
+  Reason: every code but a usage refusal comes from a call to a countersign server, so tests/end_to_end.rs provokes them against a real server
+  Cost: No test checks this check's rules anywhere in the tool, so a change that breaks one of them passes unnoticed and an agent meets the broken convention.
+
+path-budget/path: every path through countersign
+  Budget: 6000 bytes, where the default is 8000 bytes.
+  Reason: countersign's longest path reads under 6,000 bytes, so the budget catches a page or an output that grows by much.
+  Cost: None, because the budget is at or below the default.
+
+countersign has 2 declarations.
+
+root-verbs: countersign request, countersign wait, countersign withdraw
+  Declares: Each command sits directly under the root as a verb, and root help lists it under the heading of the root goal that names it.
+  Reason: An agent asks for a credential, waits for it and withdraws it as one word each.
+
+text-line: countersign self runs export
+  Declares: The text prints each row as the line <RUN>  <COMMAND>  <EXIT>  [after a gap] in place of a table row.

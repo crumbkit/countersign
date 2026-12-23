@@ -1,0 +1,13 @@
+The runs in the usage log
+
+Usage: countersign self runs [OPTIONS] <COMMAND>
+
+Commands:
+  list    Print the runs, grouped by session
+  export  Print every line of the usage log
+
+Options:
+  -h, --help  Print help (see more with '--help')
+
+Global flags: --json, --fields <FIELD>, --long, --full, --no-input. `countersign self runs --help` describes them.
+Next: countersign self runs <COMMAND> -h

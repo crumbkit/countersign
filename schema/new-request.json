@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NewRequest",
+  "description": "The body of `POST /api/requests`: what an agent asks for, and the public\nkey that the release is encrypted to.",
+  "type": "object",
+  "properties": {
+    "credential": {
+      "description": "The name of the credential, such as `COUNTERSIGN_DUMMY`.",
+      "type": "string"
+    },
+    "duration_seconds": {
+      "description": "How long the approval lasts once given, in seconds, at most 8 hours.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "public_key": {
+      "description": "The request's X25519 HPKE public key, in unpadded base64url.",
+      "type": "string"
+    },
+    "purpose": {
+      "description": "Why the agent asks, in its own words. The page marks it as claimed.",
+      "type": "string"
+    },
+    "session": {
+      "description": "The agent session that the request claims to come from.",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "credential",
+    "purpose",
+    "session",
+    "duration_seconds",
+    "public_key"
+  ]
+}

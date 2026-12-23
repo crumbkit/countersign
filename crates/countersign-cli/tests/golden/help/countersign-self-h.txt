@@ -1,0 +1,14 @@
+Report how countersign has been used on this machine
+
+Usage: countersign self [OPTIONS] <COMMAND>
+
+Commands:
+  usage    Report what the usage log shows about how countersign is used
+  figures  The figures of each command
+  runs     The runs in the usage log
+
+Options:
+  -h, --help  Print help (see more with '--help')
+
+Global flags: --json, --fields <FIELD>, --long, --full, --no-input. `countersign self --help` describes them.
+Next: countersign self <COMMAND> -h

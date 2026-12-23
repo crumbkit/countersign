@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Release",
+  "description": "The answer of `GET /api/requests/{id}/release` once the request is\napproved: the credential's value, encrypted with HPKE to the request's\npublic key, with the request's ID as associated data.",
+  "type": "object",
+  "properties": {
+    "ciphertext": {
+      "description": "The encrypted value, in unpadded base64url.",
+      "type": "string"
+    },
+    "encapsulated_key": {
+      "description": "The HPKE encapsulated key, in unpadded base64url.",
+      "type": "string"
+    },
+    "id": {
+      "description": "The request's ID.",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "encapsulated_key",
+    "ciphertext"
+  ]
+}

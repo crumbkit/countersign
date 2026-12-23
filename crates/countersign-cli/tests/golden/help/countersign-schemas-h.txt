@@ -1,0 +1,13 @@
+Show the schemas of the documents that countersign prints
+
+Usage: countersign schemas [OPTIONS] <COMMAND>
+
+Commands:
+  list  List the documents that countersign prints
+  show  Print the JSON Schema of one document
+
+Options:
+  -h, --help  Print help (see more with '--help')
+
+Global flags: --json, --fields <FIELD>, --long, --full, --no-input. `countersign schemas --help` describes them.
+Next: countersign schemas <COMMAND> -h

@@ -1,0 +1,125 @@
+# countersign's adoption map of the Rust standards (adoption.md of
+# https://github.com/crumbkit/rust-standards). The standards have no released
+# version yet, so the map names the draft and the commit it was reviewed
+# against, which is also the commit of the shared lane in
+# .github/workflows/ci.yml.
+
+schema = "rust-standards/adoption/v1"
+standards = { version = "draft", commit = "f301c2578ddb4544991397e0a963022e1a205d63" }
+
+# countersign-contract, countersign-core and countersign-passkey are
+# libraries that the server and the command depend on. countersign-server is
+# an HTTP service on localhost, so it brings in service, and countersign-cli
+# builds the `countersign` command, so it brings in cli.
+profiles = ["base", "library", "service", "cli"]
+
+# BASE-24. The rule for tests: a file under a `tests/` folder or named
+# `tests.rs` may call expose_secret, because a test's secrets are stand-ins
+# that the test makes for its own run.
+[[binding]]
+rule = "BASE-24"
+owners = [
+  "crates/countersign-core/src/memory.rs",
+  "crates/countersign-core/src/setup.rs",
+  "crates/countersign-server/src/guard.rs",
+  "crates/countersign-server/examples/local.rs",
+  "crates/countersign-cli/src/client.rs",
+  "crates/countersign-cli/src/flow.rs",
+]
+checks = ["review: `rg -l expose_secret crates --glob '!**/tests/**' --glob '!**/tests.rs'` lists exactly these owners"]
+note = "Every secret is held in a secrecy type whose Debug prints a placeholder: the dummy value, the setup code, the requester key and an opened release. memory.rs reads the dummy value to seal it to a request's key. setup.rs reads a setup code to digest it. guard.rs reads each requester key to compare it with the header in constant time. The example writes the requester key to its 0600 file and prints the setup code once on its terminal. client.rs puts the requester key in the header of each call. flow.rs reads the opened dummy value to print it, which the command does for the dummy credential only."
+
+# SVC-12. countersign keeps every store in memory and calls no external
+# store or service.
+[[binding]]
+rule = "SVC-12"
+owners = ["crates/countersign-core/src/memory.rs"]
+checks = ["cargo-deny bans (deny.toml), which lists no SDK crate because there is none"]
+note = "The stores are MemoryRequests and MemoryPasskeys in memory.rs, behind the Requests and Passkeys traits of store.rs. countersign has no database, queue, object store or third-party API."
+
+[[binding]]
+rule = "BASE-5"
+owners = ["crates/countersign-core/src/clock.rs", "crates/countersign-cli/src/key_file.rs", "crates/countersign-cli/src/client.rs", "crates/countersign-server/src/listen.rs"]
+checks = ["clippy disallowed_methods and disallowed_macros (clippy.toml)"]
+note = "clock.rs reads the wall clock and sleeps for every crate. key_file.rs reads the one file that the command reads, the requester key, and the example writes it. client.rs owns the command's HTTP client and listen.rs binds the server's listeners. crumbkit's output owns the command's standard streams, apart from the one line with the approval link that flow.rs writes on standard error under #[expect] with a reason."
+
+[[binding]]
+rule = "BASE-6"
+owners = ["crates/countersign-cli/src/lib.rs", "crates/countersign-server/examples/local.rs"]
+checks = ["clippy disallowed_methods (clippy.toml)"]
+note = "countersign_cli::run reads XDG_STATE_HOME and HOME once into Environment, which every command takes. The example reads them once for its default key file. The libraries read no environment variable."
+
+[[binding]]
+rule = "BASE-50"
+owners = ["crates/countersign-core/src/lock.rs"]
+checks = ["clippy disallowed_methods (clippy.toml)"]
+note = "lock::recovered takes every std::sync lock. The in-memory stores make each change under the lock in one step, so a poisoned lock holds no half-made change."
+
+[[binding]]
+rule = "SVC-1"
+owners = ["crates/countersign-server/src/tasks.rs"]
+checks = ["clippy disallowed_methods (clippy.toml)", "serve_answers_on_both_addresses_and_returns_at_shutdown in crates/countersign-server/tests/server/listen.rs"]
+note = "Tasks holds a JoinSet that owns each connection task. serve drains the connections for up to 5 seconds at shutdown, then aborts what remains and waits for each task to end. Tests that spawn a task say in their #[expect] who joins it."
+
+[[binding]]
+rule = "SVC-4"
+owners = ["crates/countersign-contract/src/lib.rs", "crates/countersign-server/src/problem.rs"]
+checks = ["every_code_is_declared_once_under_countersign in crates/countersign-server/tests/server/checks.rs"]
+note = "countersign owns its error format. Every refusal of a tool route is a problem document after RFC 9457 with a stable `countersign::<area>::<kind>` code and a sentence, which the refusals! macro in problem.rs declares with its status."
+
+[[binding]]
+rule = "SVC-5"
+owners = ["crates/countersign-server/src/tool.rs", "crates/countersign-server/src/browser.rs"]
+checks = ["no_log_line_answer_page_or_audit_entry_holds_the_value_the_setup_code_or_the_key in crates/countersign-server/tests/server/flow.rs"]
+note = "The server logs request IDs, states and refusal codes, never a header, the requester key, the setup code or a value."
+
+[[decision]]
+id = "lanes"
+requirement = """
+- Lane: `lane` in .github/workflows/ci.yml, on each pull request, each push to main and each run started by hand. It calls the shared lane, .github/workflows/rust-lane.yml of crumbkit/rust-standards at the commit that `standards.commit` names, with `library: true`, so it runs every step of the pull-request lane: format, workflows, secrets, deny, shear, clippy, tests, doctests, rustdoc and features. Its budget is ten minutes, the job's timeout. Its check is `lane / lane`.
+- Lane: `advisories` in .github/workflows/ci.yml, daily at 06:43 UTC, on each push to main and on each run started by hand. Nothing waits for it.
+- Required checks: the owner sets the ruleset of `main` to require `lane / lane`.
+"""
+purpose = "The pull-request lane checks every rule that a tool can check within ten minutes on a small workspace. A daily advisory run catches an advisory published against a dependency already on main; finding it after merge is safe because countersign releases nothing yet and holds only a dummy credential."
+realizations = [".github/workflows/ci.yml"]
+
+[[decision]]
+id = "release-profile"
+requirement = "`[profile.release]` sets only `overflow-checks = true`. countersign ships no prebuilt binary yet, so it leaves `lto`, `codegen-units` and `strip` at Cargo's defaults."
+purpose = "The first slice runs from source on the owner's Mac. The release that first ships a binary sets the size settings."
+realizations = ["Cargo.toml"]
+
+[[exception]]
+rule = "CLI-15"
+paths = ["crates/countersign-cli/"]
+owner = "the owner"
+reason = "The countersign command ships no shell completion and no agent skill yet. The first slice is run by hand from source with the dummy credential."
+correction = "The slice that installs the command adds `completion install`, `completion check`, `completion print` and an agent skill with crumbkit's commands for both."
+
+[[exception]]
+rule = "CLI-8"
+paths = ["crates/countersign-cli/tests/"]
+owner = "the owner"
+reason = "No test yet closes the command's standard output early or sends it Ctrl-C, so neither behaviour is checked."
+correction = "Add a test that pipes `countersign commands list` into a reader that closes early, and one that interrupts `countersign wait` and expects exit code 130."
+
+[[exception]]
+rule = "CLI-14"
+paths = ["crates/countersign-cli/"]
+owner = "the owner"
+reason = "The command prints no colour at all, because clap's colour feature is off, so there is nothing for NO_COLOR to turn off. No pseudo-terminal test checks that yet."
+correction = "Add the pseudo-terminal test when the command first prints colour."
+
+[[exception]]
+rule = "SVC-2"
+paths = ["crates/countersign-server/tests/server/listen.rs"]
+owner = "the owner"
+reason = "serve drains connections at shutdown, but the only shutdown test stops a server with no request in progress."
+correction = "Add a test that stops the server while a request is in progress and checks that the request is answered within the drain limit."
+
+[[exception]]
+rule = "SVC-9"
+paths = ["crates/countersign-server/src/listen.rs"]
+owner = "the owner"
+reason = "Each log line names the request ID it concerns as a structured field, but the server opens no span for each HTTP request."
+correction = "Open a span with a per-connection ID in listen.rs's answer function."

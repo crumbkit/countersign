@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Problem",
+  "description": "The body of every refusal, after RFC 9457's problem details: a stable\ncode and a sentence (SVC-4).",
+  "type": "object",
+  "properties": {
+    "code": {
+      "description": "The refusal's stable code, such as `countersign::requests::not_found`.",
+      "type": "string"
+    },
+    "detail": {
+      "description": "What was refused, in one sentence, with no value in it.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "code",
+    "detail"
+  ]
+}

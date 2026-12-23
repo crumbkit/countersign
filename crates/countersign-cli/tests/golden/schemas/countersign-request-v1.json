@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "countersign/request/v1",
+  "description": "The dummy credential that the owner approved, opened with the request's own key.",
+  "type": "object",
+  "properties": {
+    "data": {
+      "$ref": "#/$defs/Released"
+    },
+    "dry_run": {
+      "description": "Present, and true, when the run was a dry run that changed nothing.",
+      "const": true
+    },
+    "schema": {
+      "description": "The id of this document.",
+      "const": "countersign/request/v1"
+    }
+  },
+  "required": [
+    "schema",
+    "data"
+  ],
+  "$defs": {
+    "Released": {
+      "description": "The credential that `request` received.",
+      "type": "object",
+      "properties": {
+        "credential": {
+          "description": "The credential's name.",
+          "type": "string"
+        },
+        "id": {
+          "description": "The request's ID.",
+          "type": "string"
+        },
+        "value": {
+          "description": "The credential's value. countersign prints it for the dummy\ncredential only.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "credential",
+        "value"
+      ]
+    }
+  }
+}

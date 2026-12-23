@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RequestStatus",
+  "description": "A request as its requester reads it, which holds no value.",
+  "type": "object",
+  "properties": {
+    "credential": {
+      "description": "The credential's name.",
+      "type": "string"
+    },
+    "ends_at": {
+      "description": "When an approved request's access ends.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "expires_at": {
+      "description": "When a pending request expires.",
+      "type": "string"
+    },
+    "id": {
+      "description": "The request's unguessable ID.",
+      "type": "string"
+    },
+    "link": {
+      "description": "The page where the owner approves or refuses the request.",
+      "type": "string"
+    },
+    "state": {
+      "description": "The request's state now.",
+      "$ref": "#/$defs/State"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "link",
+    "state",
+    "credential",
+    "expires_at"
+  ],
+  "$defs": {
+    "State": {
+      "description": "The state of a request.",
+      "oneOf": [
+        {
+          "description": "Waiting for the owner to approve or refuse it.",
+          "type": "string",
+          "const": "pending"
+        },
+        {
+          "description": "The owner approved it with a passkey.",
+          "type": "string",
+          "const": "approved"
+        },
+        {
+          "description": "The owner refused it.",
+          "type": "string",
+          "const": "denied"
+        },
+        {
+          "description": "Nobody answered in time, or the approval's duration ended.",
+          "type": "string",
+          "const": "expired"
+        },
+        {
+          "description": "The requester withdrew it while it was pending.",
+          "type": "string",
+          "const": "withdrawn"
+        },
+        {
+          "description": "The requester acknowledged its release.",
+          "type": "string",
+          "const": "completed"
+        }
+      ]
+    }
+  }
+}

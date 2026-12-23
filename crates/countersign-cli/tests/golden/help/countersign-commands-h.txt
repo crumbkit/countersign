@@ -1,0 +1,12 @@
+List countersign's commands
+
+Usage: countersign commands [OPTIONS] <COMMAND>
+
+Commands:
+  list  List the commands, with their arguments and examples
+
+Options:
+  -h, --help  Print help (see more with '--help')
+
+Global flags: --json, --fields <FIELD>, --long, --full, --no-input. `countersign commands --help` describes them.
+Next: countersign commands <COMMAND> -h

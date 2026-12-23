@@ -1,0 +1,119 @@
+{
+  "schema": "countersign/opt-outs/v2",
+  "data": [
+    {
+      "rule": "examples/run",
+      "applies_to": "countersign request",
+      "reason": "it calls a countersign server with an enrolled passkey; tests/end_to_end.rs runs it against one",
+      "costs": [
+        "The examples are not run, so help can show an example that fails.",
+        "The command's output weight counts 0 bytes, so its path weight is too low."
+      ],
+      "budget": null
+    },
+    {
+      "rule": "examples/run",
+      "applies_to": "countersign wait",
+      "reason": "it calls a countersign server with an enrolled passkey; tests/end_to_end.rs runs it against one",
+      "costs": [
+        "The examples are not run, so help can show an example that fails.",
+        "The command's output weight counts 0 bytes, so its path weight is too low."
+      ],
+      "budget": null
+    },
+    {
+      "rule": "examples/run",
+      "applies_to": "countersign withdraw",
+      "reason": "it calls a countersign server with an enrolled passkey; tests/end_to_end.rs runs it against one",
+      "costs": [
+        "The examples are not run, so help can show an example that fails.",
+        "The command's output weight counts 0 bytes, so its path weight is too low."
+      ],
+      "budget": null
+    },
+    {
+      "rule": "examples/run",
+      "applies_to": "countersign self usage",
+      "reason": "the output names the day the report starts, which changes every day, and tests/usage_log.rs checks the log without the day",
+      "costs": [
+        "The examples are not run, so help can show an example that fails.",
+        "The command's output weight counts 0 bytes, so its path weight is too low."
+      ],
+      "budget": null
+    },
+    {
+      "rule": "examples/run",
+      "applies_to": "countersign self figures list",
+      "reason": "the output names the day the report starts, which changes every day, and tests/usage_log.rs checks the log without the day",
+      "costs": [
+        "The examples are not run, so help can show an example that fails.",
+        "The command's output weight counts 0 bytes, so its path weight is too low."
+      ],
+      "budget": null
+    },
+    {
+      "rule": "examples/run",
+      "applies_to": "countersign self runs list",
+      "reason": "the output names the day the report starts, which changes every day, and tests/usage_log.rs checks the log without the day",
+      "costs": [
+        "The examples are not run, so help can show an example that fails.",
+        "The command's output weight counts 0 bytes, so its path weight is too low."
+      ],
+      "budget": null
+    },
+    {
+      "rule": "effects/yes",
+      "applies_to": "countersign withdraw",
+      "reason": "withdraw ends only a pending request that the same requester made, which the owner could refuse on the page anyway, so a confirmation protects nothing",
+      "costs": [
+        "An agent without a terminal cannot run the command, or the command runs without asking anyone."
+      ],
+      "budget": null
+    },
+    {
+      "rule": "suite/skip",
+      "applies_to": "Check::Recoveries",
+      "reason": "every code but a usage refusal comes from a call to a countersign server, so tests/end_to_end.rs provokes them against a real server",
+      "costs": [
+        "No test checks this check's rules anywhere in the tool, so a change that breaks one of them passes unnoticed and an agent meets the broken convention."
+      ],
+      "budget": null
+    },
+    {
+      "rule": "suite/skip",
+      "applies_to": "Check::Twins",
+      "reason": "every code but a usage refusal comes from a call to a countersign server, so tests/end_to_end.rs provokes them against a real server",
+      "costs": [
+        "No test checks this check's rules anywhere in the tool, so a change that breaks one of them passes unnoticed and an agent meets the broken convention."
+      ],
+      "budget": null
+    },
+    {
+      "rule": "path-budget/path",
+      "applies_to": "every path through countersign",
+      "reason": "countersign's longest path reads under 6,000 bytes, so the budget catches a page or an output that grows by much.",
+      "costs": [
+        "None, because the budget is at or below the default."
+      ],
+      "budget": {
+        "bytes": 6000,
+        "default": 8000,
+        "extra_bytes": 0,
+        "extra_tokens": 0
+      }
+    }
+  ],
+  "declarations": [
+    {
+      "declaration": "root-verbs",
+      "applies_to": "countersign request, countersign wait, countersign withdraw",
+      "declares": "Each command sits directly under the root as a verb, and root help lists it under the heading of the root goal that names it.",
+      "reason": "An agent asks for a credential, waits for it and withdraws it as one word each."
+    },
+    {
+      "declaration": "text-line",
+      "applies_to": "countersign self runs export",
+      "declares": "The text prints each row as the line <RUN>  <COMMAND>  <EXIT>  [after a gap] in place of a table row."
+    }
+  ]
+}
