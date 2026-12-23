@@ -26,7 +26,7 @@ countersign-passkey = { path = "crates/countersign-passkey", version = "0.1.0" }
 countersign-server = { path = "crates/countersign-server", version = "0.1.0" }
 
 # base64url for request IDs, keys, setup codes and the release.
-base64 = "0.22.1"
+base64 = "0.23.1"
 # Random bytes for request IDs, setup codes, the requester key and the
 # dummy credential.
 getrandom = { version = "0.4.4", features = ["sys_rng"] }
@@ -34,7 +34,7 @@ getrandom = { version = "0.4.4", features = ["sys_rng"] }
 # request carries. X25519, HKDF-SHA256 and ChaCha20-Poly1305 only.
 hpke = { version = "0.15.3", default-features = false, features = ["alloc", "x25519", "chacha", "getrandom"] }
 # The SHA-256 digest of a request's exact bytes.
-sha2 = "0.10.9"
+sha2 = "0.11.3"
 # BASE-24: the dummy value, the setup code and the requester key are held
 # in types whose Debug prints a placeholder.
 secrecy = "0.10.3"
