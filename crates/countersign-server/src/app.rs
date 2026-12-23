@@ -120,14 +120,17 @@ where
 
 /// The headers every answer carries. The page loads only its own script
 /// and style, and no answer carries a CORS header, so no other site can
-/// read one.
+/// read one. The referrer policy is `same-origin`: a link to another site
+/// carries no referrer, and the Refuse form, a plain POST, keeps this
+/// server's `Origin`. Under `no-referrer` a browser sends `Origin: null`
+/// with that form, and the `Origin` check refuses it.
 const HEADERS: &[(&str, &str)] = &[
     (
         "content-security-policy",
         "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
     ),
     ("cache-control", "no-store"),
-    ("referrer-policy", "no-referrer"),
+    ("referrer-policy", "same-origin"),
     ("x-content-type-options", "nosniff"),
     ("x-frame-options", "DENY"),
     ("cross-origin-opener-policy", "same-origin"),

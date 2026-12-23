@@ -9,6 +9,7 @@
 )]
 
 mod server {
+    mod browser;
     mod checks;
     mod flow;
     pub(crate) mod harness;

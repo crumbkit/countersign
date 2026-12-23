@@ -88,7 +88,7 @@ pub(crate) fn html(status: StatusCode, page: &str) -> Response<Full<Bytes>> {
 /// The whole document around one screen.
 fn document(title: &str, bar_who: &str, bar_state: &str, body: &str) -> String {
     format!(
-        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta name=\"referrer\" content=\"no-referrer\">\n<title>{title}</title>\n<link rel=\"stylesheet\" href=\"/assets/countersign.css\">\n<script src=\"/assets/countersign.js\" defer></script>\n</head>\n<body>\n<main class=\"phone\">\n<div class=\"bar\"><span class=\"who\">{bar_who}</span><span>{bar_state}</span></div>\n<div class=\"body\">\n{body}</div>\n</main>\n</body>\n</html>\n",
+        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta name=\"referrer\" content=\"same-origin\">\n<title>{title}</title>\n<link rel=\"stylesheet\" href=\"/assets/countersign.css\">\n<script src=\"/assets/countersign.js\" defer></script>\n</head>\n<body>\n<main class=\"phone\">\n<div class=\"bar\"><span class=\"who\">{bar_who}</span><span>{bar_state}</span></div>\n<div class=\"body\">\n{body}</div>\n</main>\n</body>\n</html>\n",
         title = escape(title),
         bar_who = escape(bar_who),
         bar_state = escape(bar_state),
@@ -267,7 +267,7 @@ pub(crate) fn not_found() -> String {
         "Approval request",
         "Approval request",
         "Not found",
-        "<h3>No request has this link</h3>\n<div class=\"banner warn\"><b>Nothing was released.</b><span>The server forgets every request when it stops, so a link from before a restart no longer works.</span></div>\n",
+        "<h3>No request has this link</h3>\n<div class=\"banner warn\"><b>Nothing was released.</b><span>The server forgets every request when it stops, so a link from before a restart no longer works.</span></div>\n<p class=\"sub\">Ask the agent to send a new request.</p>\n",
     )
 }
 
@@ -277,7 +277,7 @@ pub(crate) fn enrol() -> String {
     let mut body = String::new();
     let _ = write!(
         body,
-        "<h3>Create the passkey that approves requests</h3>\n<p class=\"sub\">Enter the setup code that the server printed when it started. It works once, for 10 minutes.</p>\n<form class=\"facts\" data-enrol>\n<div><label for=\"code\"><dt>Setup code</dt></label><input id=\"code\" name=\"code\" class=\"m\" autocomplete=\"one-time-code\" autocapitalize=\"characters\" spellcheck=\"false\" required></div>\n<div class=\"end\"><button class=\"btn\" type=\"submit\">Create a passkey with Touch ID</button>\n<p class=\"fine\" data-status hidden></p>\n<p class=\"fine\">The passkey is saved for the site localhost in your Passwords app, on every device that shares your iCloud Keychain, until you delete it there.</p></div>\n</form>\n"
+        "<h3>Create the passkey that approves requests</h3>\n<p class=\"sub\">Enter the setup code that the server printed when it started. It works once, for 10 minutes.</p>\n<form class=\"facts\" data-enrol>\n<div><label for=\"code\"><dt>Setup code</dt></label><input id=\"code\" name=\"code\" class=\"m\" autocomplete=\"one-time-code\" autocapitalize=\"characters\" spellcheck=\"false\" required></div>\n<div class=\"end\"><button class=\"btn\" type=\"submit\">Create a passkey with Touch ID</button>\n<p class=\"fine\" data-status hidden></p>\n<p class=\"fine note\">The passkey is saved for the site localhost in your Passwords app, on every device that shares your iCloud Keychain, until you delete it there.</p></div>\n</form>\n"
     );
     document("Create a passkey", "Countersign", "Setup", &body)
 }

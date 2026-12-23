@@ -219,13 +219,39 @@ async fn a_purpose_with_markup_is_shown_as_text() {
 }
 
 #[tokio::test]
-async fn an_unknown_link_says_that_a_restart_forgets_requests() {
+async fn an_unknown_link_says_that_a_restart_forgets_requests_and_what_to_do_next() {
     let server = Server::new();
     let answer = server
         .browser(Method::GET, "/r/AAAAAAAAAAAAAAAAAAAAAA", "", now())
         .await;
     assert_eq!(answer.status, 404);
-    assert!(answer.body.contains("No request has this link"));
+    assert_holds(
+        &answer.body,
+        "unknown link",
+        &[
+            "No request has this link",
+            "a link from before a restart no longer works.",
+            "<p class=\"sub\">Ask the agent to send a new request.</p>",
+        ],
+    );
+}
+
+#[tokio::test]
+async fn the_enrolment_page_spaces_its_note_apart_from_the_passkey_button() {
+    let server = Server::new();
+    let shown = server.browser(Method::GET, "/enrol", "", now()).await.body;
+    assert!(
+        shown.contains("<p class=\"fine note\">The passkey is saved"),
+        "{shown}"
+    );
+    let style = server
+        .browser(Method::GET, "/assets/countersign.css", "", now())
+        .await
+        .body;
+    assert!(
+        style.contains(".fine.note { margin-top: 8px }"),
+        "the note under the button has its own space"
+    );
 }
 
 #[tokio::test]
