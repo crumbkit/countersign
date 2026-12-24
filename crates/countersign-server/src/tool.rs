@@ -13,8 +13,8 @@ use countersign_core::lock;
 use countersign_core::proof::{self, NONCE_BYTES};
 use countersign_core::release;
 use countersign_core::{
-    Action as _, CreateRefused, End, NewRequest, PublicKey, Request, RequestId, Requests as _,
-    SealedRelease, State, StoreError, TransitionRefused,
+    Action as _, AuditEvent, CreateRefused, End, NewRequest, PublicKey, Request, RequestId,
+    Requests as _, SealedRelease, State, StoreError, TransitionRefused,
 };
 use http::{Method, Response, StatusCode};
 use http_body_util::{BodyExt as _, Full};
@@ -45,7 +45,7 @@ pub(crate) async fn route<S: Stores>(
         );
         return problem::ORIGIN.json();
     }
-    let Some(proved) = guard::proved(&request, config, now) else {
+    let Some(proved) = guard::proved(&request, config, &app.inner().key_ids, now) else {
         tracing::info!(
             code = problem::REQUESTER.code,
             "refused a tool request without a valid proof"
@@ -54,7 +54,12 @@ pub(crate) async fn route<S: Stores>(
     };
     let requester = proved.requester;
     let key = requester.key.expose_secret().as_bytes();
-    let admission = lock::recovered(&app.inner().nonces).admit(proved.nonce, now);
+    let admission = lock::recovered(&app.inner().nonces).admit(
+        &requester.id,
+        proved.nonce,
+        proved.timestamp,
+        now,
+    );
     let result = match admission {
         Admission::Fresh => answer(app, requester, method, segments, &request, now).await,
         Admission::Repeated => {
@@ -62,12 +67,12 @@ pub(crate) async fn route<S: Stores>(
                 code = problem::REQUESTER.code,
                 "refused a replayed tool request"
             );
-            return problem::REQUESTER.json();
+            Err(problem::REQUESTER)
         }
         Admission::Full => {
             tracing::warn!(
                 code = problem::TOO_MANY_CALLS.code,
-                "refused a tool request while the nonce memory is full"
+                "refused a tool request while the requester's nonce memory is full"
             );
             Err(problem::TOO_MANY_CALLS)
         }
@@ -342,9 +347,29 @@ async fn release<S: Stores>(
     ))
 }
 
+/// How many release entries, first sends and resends, the request's audit
+/// holds.
+async fn sends<S: Stores>(app: &App<S>, request: &Request) -> Result<usize, Refusal> {
+    let audit = app
+        .inner()
+        .stores
+        .requests()
+        .audit(&request.id)
+        .await
+        .map_err(unavailable)?;
+    Ok(audit
+        .iter()
+        .filter(|entry| entry.event != AuditEvent::Moved)
+        .count())
+}
+
 /// Records that `release` is sent, which writes its audit entry, and
-/// returns the release the store keeps. When the store cannot tell whether
-/// it wrote, it reads the request again and sends the release it keeps.
+/// returns the release the store keeps.
+///
+/// When the store cannot tell whether it wrote, the server reads again. It
+/// sends the kept release only when the request is still approved and its
+/// audit holds a new release entry, the one this send wrote. Otherwise it
+/// answers `countersign::store::unknown`, and the command reads again.
 async fn recorded<S: Stores>(
     app: &App<S>,
     request: &Request,
@@ -352,15 +377,24 @@ async fn recorded<S: Stores>(
     now: Timestamp,
 ) -> Result<SealedRelease, Refusal> {
     let requests = app.inner().stores.requests();
+    let before = sends(app, request).await?;
     match requests.record_release(&request.id, release, now).await {
         Ok(kept) => Ok(kept),
-        Err(TransitionRefused::Store(StoreError::Unknown)) => requests
-            .get(&request.id, now)
-            .await
-            .ok()
-            .flatten()
-            .and_then(|read| read.release)
-            .ok_or(problem::UNKNOWN),
+        Err(TransitionRefused::Store(StoreError::Unknown)) => {
+            let read = requests
+                .get(&request.id, now)
+                .await
+                .ok()
+                .flatten()
+                .filter(|read| read.state == State::Approved)
+                .and_then(|read| read.release)
+                .ok_or(problem::UNKNOWN)?;
+            if sends(app, request).await? > before {
+                Ok(read)
+            } else {
+                Err(problem::UNKNOWN)
+            }
+        }
         Err(other) => Err(refused(other)),
     }
 }

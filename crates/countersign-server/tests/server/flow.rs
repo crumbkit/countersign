@@ -2,7 +2,7 @@
 //! what each failure along the way leaves behind.
 
 use countersign_core::testing::{Operation, later};
-use countersign_core::{RequestId, Requests as _};
+use countersign_core::{AuditEvent, RequestId, Requests as _};
 use http::Method;
 use url::Url;
 use webauthn_authenticator_rs::WebauthnAuthenticator as _;
@@ -412,4 +412,114 @@ async fn an_approval_written_before_the_store_failed_answers_success_and_is_audi
     let (sent, value) = server.fetch(&status.id, &key, now()).await;
     assert_eq!(sent.status, 200, "a kept release is sent: {}", sent.body);
     assert_eq!(value.as_deref(), Some(server.value.as_str()));
+    server
+        .app
+        .stores()
+        .requests
+        .fail_after_write(Operation::RecordRelease);
+    let (resent, value) = server.fetch(&status.id, &key, now()).await;
+    assert_eq!(
+        resent.status, 200,
+        "a resend whose entry was written is sent"
+    );
+    assert_eq!(value.as_deref(), Some(server.value.as_str()));
+    assert_eq!(
+        release_events(&server, &id).await,
+        vec![AuditEvent::Released, AuditEvent::ReleasedAgain],
+        "the release and the resend each have their entry"
+    );
+}
+
+/// The release entries of the request `id`'s audit, oldest first.
+async fn release_events(server: &Server, id: &RequestId) -> Vec<AuditEvent> {
+    server
+        .app
+        .stores()
+        .requests
+        .audit(id)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|entry| entry.event)
+        .filter(|event| *event != AuditEvent::Moved)
+        .collect()
+}
+
+#[tokio::test]
+async fn an_approval_whose_write_was_lost_answers_store_unknown_and_the_request_waits() {
+    let server = Server::new();
+    let mut passkey = server.enrol(now()).await;
+    let (status, _) = server.ask("s1", now()).await;
+    server
+        .app
+        .stores()
+        .requests
+        .fail_unknown_without_write(Operation::Approve);
+    let answer = server.approve(&status.id, &mut passkey, now()).await;
+    assert_eq!(answer.status, 503, "{}", answer.body);
+    assert_eq!(answer.code(), "countersign::store::unknown");
+    let id = RequestId::parse(&status.id).unwrap();
+    let stored = server.app.stores().requests.get(&id, now()).await.unwrap();
+    assert_eq!(
+        stored.map(|request| request.state),
+        Some(countersign_core::State::Pending)
+    );
+    let approvals = server
+        .app
+        .stores()
+        .requests
+        .audit(&id)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|entry| entry.to == countersign_core::State::Approved)
+        .count();
+    assert_eq!(approvals, 0, "no approval is audited");
+}
+
+#[tokio::test]
+async fn a_release_whose_write_was_lost_answers_store_unknown_and_a_resend_too() {
+    let server = Server::new();
+    let mut passkey = server.enrol(now()).await;
+    let (status, key) = server.ask("s1", now()).await;
+    server.approve(&status.id, &mut passkey, now()).await;
+    let id = RequestId::parse(&status.id).unwrap();
+    server
+        .app
+        .stores()
+        .requests
+        .fail_unknown_without_write(Operation::RecordRelease);
+    let (first, none) = server.fetch(&status.id, &key, now()).await;
+    assert_eq!(
+        first.code(),
+        "countersign::store::unknown",
+        "{}",
+        first.body
+    );
+    assert_eq!(none, None);
+    assert_eq!(
+        release_events(&server, &id).await,
+        vec![],
+        "no release entry"
+    );
+    let (sent, _) = server.fetch(&status.id, &key, now()).await;
+    assert_eq!(sent.status, 200);
+    server
+        .app
+        .stores()
+        .requests
+        .fail_unknown_without_write(Operation::RecordRelease);
+    let (resend, none) = server.fetch(&status.id, &key, now()).await;
+    assert_eq!(
+        resend.code(),
+        "countersign::store::unknown",
+        "a resend without its entry is not sent: {}",
+        resend.body
+    );
+    assert_eq!(none, None);
+    assert_eq!(
+        release_events(&server, &id).await,
+        vec![AuditEvent::Released],
+        "the lost resend wrote no entry"
+    );
 }

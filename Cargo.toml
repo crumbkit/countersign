@@ -33,12 +33,15 @@ getrandom = { version = "0.4.4", features = ["sys_rng"] }
 # HPKE (RFC 9180): the server encrypts a release to the public key that the
 # request carries. X25519, HKDF-SHA256 and ChaCha20-Poly1305 only.
 hpke = { version = "0.15.3", default-features = false, features = ["alloc", "x25519", "chacha", "getrandom"] }
-# The SHA-256 digest of a request's exact bytes.
-sha2 = "0.11.3"
+# The SHA-256 digest of a request's exact bytes. The zeroize feature clears
+# a hash's state when it is dropped, which matters for the state that
+# hashes the requester key.
+sha2 = { version = "0.11.3", features = ["zeroize"] }
 # HMAC-SHA256: the countersign command signs each call, and the server each
 # answer, with the requester key, which never travels. Its verify compares
-# in constant time.
-hmac = "0.13.0"
+# in constant time. The zeroize feature clears the state derived from the
+# key when it is dropped.
+hmac = { version = "0.13.0", features = ["zeroize"] }
 # BASE-24: the dummy value, the setup code and the requester key are held
 # in types whose Debug prints a placeholder.
 secrecy = "0.10.3"

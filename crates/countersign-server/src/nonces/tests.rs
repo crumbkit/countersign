@@ -1,6 +1,9 @@
+use countersign_core::RequesterId;
 use jiff::Timestamp;
 
-use super::{Admission, MOST_NONCES, Nonces};
+use super::{Admission, MOST_NONCES_PER_REQUESTER, Nonces};
+
+const NOW: i64 = 1_800_000_000;
 
 fn nonce(index: usize) -> [u8; 16] {
     let mut nonce = [0; 16];
@@ -8,24 +11,52 @@ fn nonce(index: usize) -> [u8; 16] {
     nonce
 }
 
-#[test]
-fn a_nonce_is_admitted_once_until_it_is_two_minutes_old() {
-    let now = Timestamp::from_second(1_800_000_000).unwrap();
-    let mut nonces = Nonces::default();
-    assert_eq!(nonces.admit(nonce(1), now), Admission::Fresh);
-    let almost = Timestamp::from_second(1_800_000_119).unwrap();
-    assert_eq!(nonces.admit(nonce(1), almost), Admission::Repeated);
-    let after = Timestamp::from_second(1_800_000_120).unwrap();
-    assert_eq!(nonces.admit(nonce(1), after), Admission::Fresh);
+fn at(second: i64) -> Timestamp {
+    Timestamp::from_second(second).unwrap()
+}
+
+fn mac() -> RequesterId {
+    RequesterId("mac".to_owned())
 }
 
 #[test]
-fn a_full_memory_keeps_nothing_more() {
-    let now = Timestamp::from_second(1_800_000_000).unwrap();
+fn a_nonce_is_kept_until_its_timestamp_is_62_seconds_old() {
     let mut nonces = Nonces::default();
-    for index in 0..MOST_NONCES {
-        assert_eq!(nonces.admit(nonce(index), now), Admission::Fresh);
+    assert_eq!(
+        nonces.admit(&mac(), nonce(1), NOW + 60, at(NOW)),
+        Admission::Fresh
+    );
+    assert_eq!(
+        nonces.admit(&mac(), nonce(1), NOW + 60, at(NOW + 121)),
+        Admission::Repeated,
+        "while the 60-second check could still accept the timestamp"
+    );
+    assert_eq!(
+        nonces.admit(&mac(), nonce(1), NOW + 60, at(NOW + 122)),
+        Admission::Fresh
+    );
+}
+
+#[test]
+fn a_full_memory_of_one_requester_keeps_nothing_more_for_it_only() {
+    let mut nonces = Nonces::default();
+    for index in 0..MOST_NONCES_PER_REQUESTER {
+        assert_eq!(
+            nonces.admit(&mac(), nonce(index), NOW, at(NOW)),
+            Admission::Fresh
+        );
     }
-    assert_eq!(nonces.admit(nonce(MOST_NONCES), now), Admission::Full);
-    assert_eq!(nonces.admit(nonce(0), now), Admission::Repeated);
+    assert_eq!(
+        nonces.admit(&mac(), nonce(MOST_NONCES_PER_REQUESTER), NOW, at(NOW)),
+        Admission::Full
+    );
+    assert_eq!(
+        nonces.admit(&mac(), nonce(0), NOW, at(NOW)),
+        Admission::Repeated
+    );
+    let other = RequesterId("other".to_owned());
+    assert_eq!(
+        nonces.admit(&other, nonce(MOST_NONCES_PER_REQUESTER), NOW, at(NOW)),
+        Admission::Fresh
+    );
 }

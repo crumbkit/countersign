@@ -512,3 +512,29 @@ async fn the_enrolment_routes_refuse_a_setup_code_while_a_passkey_is_enrolled() 
     assert_eq!(answer.status, 409, "{}", answer.body);
     assert_eq!(answer.code(), "countersign::passkeys::already_enrolled");
 }
+
+#[test]
+fn a_configuration_in_which_two_requesters_share_a_key_is_refused() {
+    use countersign_core::memory::{DummyCredential, MemoryPasskeys, MemoryRequests};
+    use countersign_core::{Limits, RequesterId};
+    use countersign_server::{App, Backend, Config, Requester};
+    let requester = |id: &str| Requester {
+        id: RequesterId(id.to_owned()),
+        label: id.to_owned(),
+        key: secrecy::SecretString::from(MAC_KEY),
+    };
+    let config = Config {
+        port: 8471,
+        requesters: vec![requester("mac"), requester("other")],
+        time_zone: jiff::tz::TimeZone::UTC,
+        limits: Limits::SLICE_1,
+    };
+    let backend = Backend {
+        requests: MemoryRequests::new(Limits::SLICE_1),
+        passkeys: MemoryPasskeys::new(),
+        verifier: countersign_passkey::PasskeyVerifier::for_localhost(8471).unwrap(),
+        action: DummyCredential::new().unwrap(),
+        credentials: vec![DummyCredential::NAME.to_owned()],
+    };
+    assert!(App::new(config, backend).is_err());
+}

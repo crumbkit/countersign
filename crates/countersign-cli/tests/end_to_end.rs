@@ -80,7 +80,7 @@ impl Running {
             action: dummy,
             credentials: vec![DummyCredential::NAME.to_owned()],
         };
-        let app = App::new(config, backend);
+        let app = App::new(config, backend).unwrap();
         let folder = tempfile::tempdir().unwrap();
         std::fs::write(folder.path().join("requester-key"), format!("{KEY}\n")).unwrap();
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
@@ -473,7 +473,14 @@ enum Fake {
     Reflected,
     /// Holds the key and signs, but its link names another page.
     OtherLink,
+    /// Holds the key and signs, and answers its first three fetches of
+    /// the release with `countersign::store::unknown`.
+    UnknownFirst,
 }
+
+/// How many fetches of the release a fake server answers with
+/// `countersign::store::unknown` before it sends the release.
+const UNKNOWN_FETCHES: u32 = 3;
 
 /// One call that a fake server read.
 struct Call {
@@ -533,6 +540,7 @@ fn fake_answer(
     port: u16,
     call: &Call,
     asked: &Mutex<Option<(RequestId, PublicKey)>>,
+    unknowns: &std::sync::atomic::AtomicU32,
 ) -> (u16, Vec<u8>, String) {
     let link_of = |id: &RequestId| match fake {
         Fake::OtherLink => format!("http://evil.example/r/{id}"),
@@ -540,7 +548,8 @@ fn fake_answer(
         | Fake::Impostor
         | Fake::AlteredBody
         | Fake::AlteredStatus
-        | Fake::Reflected => format!("http://localhost:{port}/r/{id}"),
+        | Fake::Reflected
+        | Fake::UnknownFirst => format!("http://localhost:{port}/r/{id}"),
     };
     let status_of = |id: &RequestId, state: State| RequestStatus {
         id: id.to_string(),
@@ -561,7 +570,16 @@ fn fake_answer(
         )
     } else {
         let (id, key) = countersign_core::lock::recovered(asked).clone().unwrap();
-        if call.path.ends_with("/release") {
+        if call.path.ends_with("/release")
+            && fake == Fake::UnknownFirst
+            && unknowns.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < UNKNOWN_FETCHES
+        {
+            let problem = serde_json::json!({
+                "code": "countersign::store::unknown",
+                "detail": "the server could not tell whether its store kept the change",
+            });
+            (503, problem.to_string().into_bytes())
+        } else if call.path.ends_with("/release") {
             let sealed = seal(&key, &id, FAKE_VALUE.as_bytes()).unwrap();
             let release = Release {
                 id: id.to_string(),
@@ -595,7 +613,7 @@ fn fake_answer(
         )
     };
     match fake {
-        Fake::Honest | Fake::OtherLink => {
+        Fake::Honest | Fake::OtherLink | Fake::UnknownFirst => {
             let mac = sign(KEY, status, &body);
             (status, body, mac)
         }
@@ -627,13 +645,15 @@ async fn fake_server(fake: Fake) -> (u16, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let asked = Arc::new(Mutex::new(None));
+    let unknowns = Arc::new(std::sync::atomic::AtomicU32::new(0));
     let task = tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
             let asked = Arc::clone(&asked);
+            let unknowns = Arc::clone(&unknowns);
             tokio::spawn(async move {
                 let mut reader = BufReader::new(stream);
                 while let Some(call) = read_call(&mut reader).await {
-                    let (status, body, mac) = fake_answer(fake, port, &call, &asked);
+                    let (status, body, mac) = fake_answer(fake, port, &call, &asked, &unknowns);
                     let head = format!(
                         "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\n{MAC_HEADER}: {mac}\r\n\r\n",
                         body.len()
@@ -737,6 +757,7 @@ async fn an_answer_reflected_as_a_call_is_refused() {
     let running = Running::start().await;
     let path = "/api/requests/AAAAAAAAAAAAAAAAAAAAAA";
     let requester = proof::key_id(KEY.as_bytes());
+    let at = clock::now();
     let call = |nonce: [u8; proof::NONCE_BYTES], mac: &str| {
         http::Request::builder()
             .method(Method::GET)
@@ -744,7 +765,7 @@ async fn an_answer_reflected_as_a_call_is_refused() {
             .header("host", format!("localhost:{}", running.port))
             .header(REQUESTER_HEADER, requester.as_str())
             .header(NONCE_HEADER, base64url(&nonce))
-            .header(TIMESTAMP_HEADER, clock::now().as_second().to_string())
+            .header(TIMESTAMP_HEADER, at.as_second().to_string())
             .header(MAC_HEADER, mac)
             .body(Bytes::new())
             .unwrap()
@@ -755,14 +776,11 @@ async fn an_answer_reflected_as_a_call_is_refused() {
         method: "GET",
         path,
         nonce: &nonce,
-        timestamp: clock::now().as_second(),
+        timestamp: at.as_second(),
         body: b"",
     }
     .sign(KEY.as_bytes());
-    let answer = running
-        .app
-        .handle(call(nonce, &base64url(&mac)), clock::now())
-        .await;
+    let answer = running.app.handle(call(nonce, &base64url(&mac)), at).await;
     assert_eq!(answer.status().as_u16(), 404, "the proved call is answered");
     let answer_mac = answer
         .headers()
@@ -773,17 +791,21 @@ async fn an_answer_reflected_as_a_call_is_refused() {
         .to_owned();
     let replayed = running
         .app
-        .handle(call(random().unwrap(), &answer_mac), clock::now())
+        .handle(call(random().unwrap(), &answer_mac), at)
         .await;
     assert_eq!(
         replayed.status().as_u16(),
         401,
         "an answer's MAC is no call's MAC"
     );
-    let again = running
-        .app
-        .handle(call(nonce, &answer_mac), clock::now())
-        .await;
+    let again = running.app.handle(call(nonce, &answer_mac), at).await;
     assert_eq!(again.status().as_u16(), 401);
     running.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn request_keeps_waiting_while_the_server_answers_store_unknown() {
+    let printed = request_from(Fake::UnknownFirst).await;
+    assert_eq!(printed.code, 0, "{}{}", printed.stdout, printed.stderr);
+    assert_eq!(json(&printed.stdout)["data"]["value"], FAKE_VALUE);
 }

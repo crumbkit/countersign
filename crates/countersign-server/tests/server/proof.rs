@@ -9,7 +9,15 @@ use countersign_core::memory::DummyCredential;
 use countersign_core::testing::later;
 use http::Method;
 
-use super::harness::{MAC_KEY, Proof, Server, now};
+use jiff::{SignedDuration, Timestamp};
+
+use super::harness::{MAC_KEY, OTHER_KEY, Proof, Server, now};
+
+fn seconds_from_now(seconds: i64) -> Timestamp {
+    now()
+        .checked_add(SignedDuration::from_secs(seconds))
+        .unwrap()
+}
 
 fn new_request() -> String {
     serde_json::to_string(&NewRequest {
@@ -61,6 +69,52 @@ async fn a_replayed_call_is_refused() {
         .await;
     assert_eq!(replayed.status, 401, "{}", replayed.body);
     assert_eq!(replayed.code(), "countersign::requesters::refused");
+    assert!(replayed.signed, "the refusal of a replay carries its MAC");
+}
+
+#[tokio::test]
+async fn a_call_replayed_at_the_edge_of_the_window_is_refused() {
+    let server = Server::new();
+    let body = new_request();
+    let ahead = seconds_from_now(60);
+    let proof = Proof::of(&Method::POST, "/api/requests", MAC_KEY, &body, ahead);
+    let first = server
+        .proved(Method::POST, "/api/requests", MAC_KEY, &proof, &body, now())
+        .await;
+    assert_eq!(first.status, 201, "{}", first.body);
+    for after in [120, 121] {
+        let replayed = server
+            .proved(
+                Method::POST,
+                "/api/requests",
+                MAC_KEY,
+                &proof,
+                &body,
+                seconds_from_now(after),
+            )
+            .await;
+        assert_eq!(
+            replayed.status, 401,
+            "a replay {after} seconds later, while its timestamp is still within 60 seconds: {}",
+            replayed.body
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_call_60_seconds_from_the_servers_clock_is_accepted_and_61_is_refused() {
+    let server = Server::new();
+    let path = "/api/requests/AAAAAAAAAAAAAAAAAAAAAA";
+    for (offset, status) in [(-61, 401), (-60, 404), (60, 404), (61, 401)] {
+        let proof = Proof::of(&Method::GET, path, MAC_KEY, "", seconds_from_now(offset));
+        let answer = server
+            .proved(Method::GET, path, MAC_KEY, &proof, "", now())
+            .await;
+        assert_eq!(
+            answer.status, status,
+            "a call {offset} seconds from the server's clock"
+        );
+    }
 }
 
 #[tokio::test]
@@ -119,8 +173,9 @@ async fn the_4097th_nonce_within_two_minutes_is_refused() {
     let answer = server.tool(Method::GET, path, MAC_KEY, "", now()).await;
     assert_eq!(answer.status, 429);
     assert_eq!(answer.code(), "countersign::requests::too_many_calls");
+    assert!(answer.signed, "the refusal carries its MAC");
     let answer = server
-        .tool(Method::GET, path, MAC_KEY, "", later(now(), 2))
+        .tool(Method::GET, path, MAC_KEY, "", later(now(), 3))
         .await;
     assert_eq!(
         answer.code(),
@@ -162,4 +217,21 @@ async fn every_answer_to_a_proved_call_carries_its_mac() {
     for answer in answers {
         assert!(answer.signed, "{} {}", answer.status, answer.body);
     }
+}
+
+#[tokio::test]
+async fn a_requester_that_fills_its_nonce_share_does_not_refuse_another() {
+    let server = Server::new();
+    let path = "/api/requests/AAAAAAAAAAAAAAAAAAAAAA";
+    for _ in 0..4096 {
+        server.tool(Method::GET, path, MAC_KEY, "", now()).await;
+    }
+    let full = server.tool(Method::GET, path, MAC_KEY, "", now()).await;
+    assert_eq!(full.code(), "countersign::requests::too_many_calls");
+    let other = server.tool(Method::GET, path, OTHER_KEY, "", now()).await;
+    assert_eq!(
+        other.code(),
+        "countersign::requests::not_found",
+        "another requester's call is still answered"
+    );
 }

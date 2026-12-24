@@ -5,7 +5,8 @@ use countersign_core::{Limits, RequesterId};
 use jiff::tz::TimeZone;
 use secrecy::SecretString;
 
-/// An enrolled requester: a program that may ask, with the key it sends.
+/// An enrolled requester: a program that may ask, with the key that signs
+/// its calls.
 #[derive(Debug)]
 pub struct Requester {
     /// The requester's ID.

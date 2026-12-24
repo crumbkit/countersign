@@ -721,12 +721,15 @@ enum Fault {
     Before(Operation),
     /// After the write, with [`StoreError::Unknown`].
     After(Operation),
+    /// In place of the write, with [`StoreError::Unknown`].
+    Lost(Operation),
 }
 
 /// A store that fails the next call of one chosen operation, as a crash at
 /// that point would, and passes every other call to the store it wraps.
-/// The call fails either before the write, with
-/// [`StoreError::Unavailable`], or after it, with [`StoreError::Unknown`].
+/// The call fails before the write, with [`StoreError::Unavailable`]; after
+/// it, with [`StoreError::Unknown`]; or in place of it, with
+/// [`StoreError::Unknown`], as a store that lost the write would.
 #[derive(Debug)]
 pub struct Faulty<R> {
     inner: R,
@@ -753,6 +756,12 @@ impl<R> Faulty<R> {
         *lock::recovered(&self.fail) = Some(Fault::After(operation));
     }
 
+    /// Fails the next call of `operation` with [`StoreError::Unknown`]
+    /// without writing anything, as a lost write would.
+    pub fn fail_unknown_without_write(&self, operation: Operation) {
+        *lock::recovered(&self.fail) = Some(Fault::Lost(operation));
+    }
+
     fn take(&self, fault: Fault) -> bool {
         let mut fail = lock::recovered(&self.fail);
         if *fail == Some(fault) {
@@ -771,6 +780,9 @@ impl<R> Faulty<R> {
     ) -> Result<T, TransitionRefused> {
         if self.take(Fault::Before(operation)) {
             return Err(StoreError::Unavailable.into());
+        }
+        if self.take(Fault::Lost(operation)) {
+            return Err(StoreError::Unknown.into());
         }
         let written = write.await;
         if self.take(Fault::After(operation)) {

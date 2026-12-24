@@ -11,7 +11,7 @@
 use bytes::Bytes;
 use countersign_contract::{MAC_HEADER, NONCE_HEADER, REQUESTER_HEADER, TIMESTAMP_HEADER};
 use countersign_core::ids::from_base64url;
-use countersign_core::proof::{Call, NONCE_BYTES, key_id};
+use countersign_core::proof::{Call, NONCE_BYTES};
 use http::HeaderMap;
 use http::header::{HOST, ORIGIN};
 use jiff::Timestamp;
@@ -62,6 +62,8 @@ pub(crate) struct Proved<'c> {
     pub(crate) requester: &'c Requester,
     /// The call's nonce, which the answer's MAC covers.
     pub(crate) nonce: [u8; NONCE_BYTES],
+    /// When the call says it was made, in seconds since the Unix epoch.
+    pub(crate) timestamp: i64,
 }
 
 /// The one value of the header `name`, as text.
@@ -76,9 +78,12 @@ fn one<'h>(headers: &'h HeaderMap, name: &str) -> Option<&'h str> {
 /// The requester that signed `request`, when its MAC is right under that
 /// requester's key and its timestamp is within 60 seconds of `now`. It
 /// keeps nothing, so a call that fails the check uses up no nonce.
+/// `key_ids` holds the name of each requester's key, in the order of
+/// `config.requesters`.
 pub(crate) fn proved<'c>(
     request: &http::Request<Bytes>,
     config: &'c Config,
+    key_ids: &[String],
     now: Timestamp,
 ) -> Option<Proved<'c>> {
     let headers = request.headers();
@@ -91,10 +96,10 @@ pub(crate) fn proved<'c>(
         return None;
     }
     let mac = from_base64url(one(headers, MAC_HEADER)?)?;
-    let requester = config
-        .requesters
+    let requester = key_ids
         .iter()
-        .find(|requester| key_id(requester.key.expose_secret().as_bytes()) == named)?;
+        .position(|id| id == named)
+        .and_then(|index| config.requesters.get(index))?;
     let call = Call {
         requester: named,
         method: request.method().as_str(),
@@ -107,5 +112,9 @@ pub(crate) fn proved<'c>(
         body: request.body(),
     };
     call.verify(requester.key.expose_secret().as_bytes(), &mac)
-        .then_some(Proved { requester, nonce })
+        .then_some(Proved {
+            requester,
+            nonce,
+            timestamp,
+        })
 }

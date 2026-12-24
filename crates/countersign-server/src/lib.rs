@@ -23,7 +23,7 @@ mod problem;
 mod tasks;
 mod tool;
 
-pub use app::{App, Backend, SetupCodeRefused, Stores};
+pub use app::{App, Backend, ConfigRefused, SetupCodeRefused, Stores};
 pub use config::{Config, Requester};
 pub use listen::{BindError, Listeners};
 pub use problem::CODES;

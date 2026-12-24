@@ -136,7 +136,7 @@ impl Server {
             credentials: vec![DummyCredential::NAME.to_owned()],
         };
         Self {
-            app: App::new(config(port), backend),
+            app: App::new(config(port), backend).unwrap(),
             value,
         }
     }

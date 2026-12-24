@@ -35,7 +35,7 @@ refusals! {
     HOST = (MISDIRECTED_REQUEST, "countersign::host::refused", "the server answers only at localhost on its own port");
     ORIGIN = (FORBIDDEN, "countersign::origin::refused", "the request's Origin header is not this server's page");
     REQUESTER = (UNAUTHORIZED, "countersign::requesters::refused", "the call carries no valid proof of a requester key; the countersign command may be older than the server, or its key file may belong to another server");
-    TOO_MANY_CALLS = (TOO_MANY_REQUESTS, "countersign::requests::too_many_calls", "the server has seen 4,096 calls in the last 2 minutes; call again in a minute");
+    TOO_MANY_CALLS = (TOO_MANY_REQUESTS, "countersign::requests::too_many_calls", "the server holds 4,096 recent calls of this requester; call again in a minute");
     NOT_FOUND = (NOT_FOUND, "countersign::requests::not_found", "no request of yours has this ID");
     ROUTE = (NOT_FOUND, "countersign::routes::not_found", "no route has this path and method");
     INVALID = (BAD_REQUEST, "countersign::requests::invalid", "the request body is not a valid request");

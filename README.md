@@ -73,10 +73,13 @@ commands list` lists every command.
   refusal names the character.
 - A request's public key must be able to receive a release; the server
   refuses 32 zero bytes and keys of low order.
-- The server keeps the nonces of the last 2 minutes, at most 4,096. While it
-  holds 4,096, it refuses further calls with
-  `countersign::requests::too_many_calls` until the oldest are 2 minutes
-  old.
+- The server keeps each nonce until the call's timestamp is 62 seconds old,
+  and at most 4,096 nonces for each requester. While a requester has
+  4,096, the server refuses that requester's further calls with
+  `countersign::requests::too_many_calls` until the oldest expire. Other
+  requesters' calls are still answered.
+- The server refuses a configuration in which two requesters share a key
+  or an ID.
 - A setup code works only while no passkey is enrolled. To enrol another
   passkey, restart the server.
 - Every release and every resend of a release is written to the audit
@@ -84,6 +87,8 @@ commands list` lists every command.
 
 ## Known limits
 
+- A command built before calls were signed is refused with
+  `countersign::requesters::refused`.
 - The value prints on standard output for the dummy credential only,
   because an agent's transcript keeps whatever the agent reads there.
 - The passkey for `localhost` stays in the owner's iCloud Keychain, and
@@ -94,8 +99,7 @@ commands list` lists every command.
   passkey prompt has not been tried yet. Until it has, assume that a person
   at the unlocked Mac who knows its login password can approve a request.
 - The server forgets its passkey registration when it stops, so each start
-  needs a new setup code and a new passkey. A command built before calls
-  were signed is refused with `countersign::requesters::refused`. Creating the new passkey
+  needs a new setup code and a new passkey. Creating the new passkey
   replaces the old one in Passwords, or adds a second one, depending on the
   browser; this has not been checked yet.
 - Anyone who has a request's link can read the request's names and refuse

@@ -12,6 +12,9 @@ use http::{Method, Response};
 use http_body_util::Full;
 use jiff::Timestamp;
 
+use countersign_core::proof::key_id;
+use secrecy::ExposeSecret as _;
+
 use crate::config::Config;
 use crate::nonces::Nonces;
 use crate::problem;
@@ -114,8 +117,58 @@ pub(crate) struct Inner<S> {
     pub(crate) config: Config,
     pub(crate) stores: S,
     pub(crate) credentials: Vec<String>,
-    /// The nonces of the proved tool calls of the last 2 minutes.
+    /// The name of each requester's key, from `proof::key_id`, in the order
+    /// of `config.requesters`, worked out once when the app is built.
+    pub(crate) key_ids: Vec<String>,
+    /// The nonces of each requester's recent proved tool calls.
     pub(crate) nonces: Mutex<Nonces>,
+}
+
+/// Why [`App::new`] refused a configuration.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum ConfigRefused {
+    /// Two requesters have the same key, so a call could not tell them
+    /// apart.
+    #[error("two requesters, {first} and {second}, have the same key")]
+    SharedKey {
+        /// The first requester's ID.
+        first: String,
+        /// The second requester's ID.
+        second: String,
+    },
+    /// Two requesters have the same ID.
+    #[error("two requesters have the ID {id}")]
+    SharedId {
+        /// The ID.
+        id: String,
+    },
+}
+
+/// The name of each requester's key, or the refusal of a configuration
+/// whose requesters share a key or an ID.
+fn key_ids(config: &Config) -> Result<Vec<String>, ConfigRefused> {
+    let mut ids: Vec<String> = Vec::with_capacity(config.requesters.len());
+    for requester in &config.requesters {
+        let id = key_id(requester.key.expose_secret().as_bytes());
+        // Zipping with the names kept so far pairs each earlier requester
+        // with its key's name.
+        for (earlier, kept) in config.requesters.iter().zip(&ids) {
+            if *kept == id {
+                return Err(ConfigRefused::SharedKey {
+                    first: earlier.id.0.clone(),
+                    second: requester.id.0.clone(),
+                });
+            }
+            if earlier.id == requester.id {
+                return Err(ConfigRefused::SharedId {
+                    id: requester.id.0.clone(),
+                });
+            }
+        }
+        ids.push(id);
+    }
+    Ok(ids)
 }
 
 impl<R, P, V, A> App<Backend<R, P, V, A>>
@@ -126,17 +179,22 @@ where
     A: Action + 'static,
 {
     /// Builds the app from its configuration and its backend.
-    #[must_use]
-    pub fn new(config: Config, backend: Backend<R, P, V, A>) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigRefused`] when two requesters share a key or an ID.
+    pub fn new(config: Config, backend: Backend<R, P, V, A>) -> Result<Self, ConfigRefused> {
         let credentials = backend.credentials.clone();
-        Self {
+        let key_ids = key_ids(&config)?;
+        Ok(Self {
             inner: Arc::new(Inner {
                 config,
                 stores: backend,
                 credentials,
+                key_ids,
                 nonces: Mutex::new(Nonces::default()),
             }),
-        }
+        })
     }
 }
 
