@@ -15,6 +15,9 @@ pub const UNREACHABLE: Code<'static> = Code::from_spelling("countersign::server:
 /// The code of a refusal that the server sent, whose own code the failure
 /// carries in its `server_code` field.
 pub const REFUSED: Code<'static> = Code::from_spelling("countersign::server::refused");
+/// The code of an answer that carries no MAC, or a wrong one, under the
+/// requester key: the server on the port did not write the key file.
+pub const UNPROVEN: Code<'static> = Code::from_spelling("countersign::server::unproven");
 /// The code of an answer that countersign cannot read.
 pub const UNEXPECTED: Code<'static> = Code::from_spelling("countersign::server::unexpected");
 /// The code of a request for a credential other than the dummy.
@@ -79,6 +82,21 @@ pub(crate) enum CommandError {
         /// The server's sentence.
         detail: String,
     },
+    /// The answer carries no MAC under the requester key, or a wrong one.
+    #[error(
+        "the server on port {port} did not write this key file; pass the right --port or restart the server"
+    )]
+    #[failure(
+        code = UNPROVEN,
+        recovery = Recovery::after(
+            "pass the --port of the server that wrote the key file, or restart the server",
+            Then::Retry
+        ),
+    )]
+    Unproven {
+        /// The port asked.
+        port: u16,
+    },
     /// The server's answer cannot be read.
     #[error("the countersign server sent an answer that countersign cannot read: {reason}")]
     #[failure(code = UNEXPECTED, hint = "run the countersign server of the same version")]
@@ -100,7 +118,7 @@ pub(crate) enum CommandError {
     },
     /// The owner refused the request.
     #[error("the owner refused request {id}")]
-    #[failure(code = DENIED, hint = "the same credential can be asked for again from this session after 30 minutes")]
+    #[failure(code = DENIED, hint = "no session of this requester can ask for the same credential again for 30 minutes")]
     Denied {
         /// The request's ID.
         id: String,

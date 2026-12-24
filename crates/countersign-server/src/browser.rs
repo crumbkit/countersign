@@ -8,7 +8,8 @@ use countersign_core::approval::{self, ApprovalRefused};
 use countersign_core::setup;
 use countersign_core::{
     Challenge, ChallengeId, End, EnrolRefused, EnrolmentCheck, Passkeys as _, Request, RequestId,
-    Requests as _, State, StoredPasskey, Verifier as _, VerifierError,
+    Requests as _, State, StoreError, StoredPasskey, TransitionRefused, Verifier as _,
+    VerifierError,
 };
 use http::{Method, Response, StatusCode};
 use http_body_util::Full;
@@ -19,7 +20,7 @@ use crate::app::{App, Stores, changes_state};
 use crate::guard::{self, Origin};
 use crate::page;
 use crate::problem::{self, Refusal};
-use crate::tool::refused;
+use crate::tool::{refused, unavailable};
 
 /// The name every enrolled passkey has on the page.
 const PASSKEY_NAME: &str = "your passkey for localhost";
@@ -164,6 +165,14 @@ async fn enrol_begin<S: Stores>(
     now: Timestamp,
 ) -> Result<Response<Full<Bytes>>, Refusal> {
     let asked: EnrolBegin = parse(body)?;
+    let existing = passkeys(app).await?;
+    if !existing.is_empty() {
+        tracing::info!(
+            code = problem::ALREADY_ENROLLED.code,
+            "refused an enrolment"
+        );
+        return Err(problem::ALREADY_ENROLLED);
+    }
     let code = setup::digest(&asked.code);
     let passkeys_store = app.inner().stores.passkeys();
     let valid = passkeys_store
@@ -174,7 +183,6 @@ async fn enrol_begin<S: Stores>(
         tracing::info!(code = problem::SETUP_CODE.code, "refused an enrolment");
         return Err(problem::SETUP_CODE);
     }
-    let existing = passkeys(app).await?;
     let (options, state) = app
         .inner()
         .stores
@@ -241,7 +249,9 @@ async fn enrol_finish<S: Stores>(
         .map_err(|refused| match refused {
             EnrolRefused::SetupCode => problem::SETUP_CODE,
             EnrolRefused::Check => problem::CHALLENGE,
-            EnrolRefused::Store(_) | _ => problem::UNAVAILABLE,
+            EnrolRefused::AlreadyEnrolled => problem::ALREADY_ENROLLED,
+            EnrolRefused::Store(error) => unavailable(error),
+            _ => problem::UNAVAILABLE,
         })?;
     tracing::info!("enrolled a passkey");
     Ok(json(&serde_json::json!({"enrolled": true})))
@@ -315,13 +325,23 @@ async fn approve_finish<S: Stores>(
     .inspect_err(
         |refusal| tracing::info!(request = %request.id, code = refusal.code, "refused an approval"),
     )?;
-    let approved = requests
-        .approve(approval, now)
-        .await
-        .map_err(refused)
-        .inspect_err(|refusal| {
-            tracing::warn!(request = %request.id, code = refusal.code, "refused an approval");
-        })?;
+    let approved = match requests.approve(approval, now).await {
+        Ok(approved) => Ok(approved),
+        // The store may have written the approval. Reading the request
+        // again tells: an approved request answers success, and its one
+        // audit entry is the store's own.
+        Err(TransitionRefused::Store(StoreError::Unknown)) => requests
+            .get(&request.id, now)
+            .await
+            .ok()
+            .flatten()
+            .filter(|read| read.state == State::Approved)
+            .ok_or(problem::UNKNOWN),
+        Err(other) => Err(refused(other)),
+    }
+    .inspect_err(|refusal| {
+        tracing::warn!(request = %request.id, code = refusal.code, "refused an approval");
+    })?;
     // The approval stands even when the passkey's counter is not saved.
     if app
         .inner()

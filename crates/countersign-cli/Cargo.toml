@@ -41,7 +41,7 @@ bytes.workspace = true
 http.workspace = true
 http-body-util.workspace = true
 tempfile.workspace = true
-tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time", "io-util", "process"] }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time", "io-util", "net", "process", "sync"] }
 url.workspace = true
 webauthn-authenticator-rs.workspace = true
 

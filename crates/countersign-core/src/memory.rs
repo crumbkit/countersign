@@ -17,7 +17,7 @@ use crate::ids::{ChallengeId, Digest, RandomError, RequestId, RequesterId, base6
 use crate::limits::Limits;
 use crate::lock;
 use crate::release::{self, SealedRelease};
-use crate::request::{AuditEntry, End, NewRequest, Request};
+use crate::request::{AuditEntry, AuditEvent, End, NewRequest, Request};
 use crate::store::{
     Action, ActionError, Challenge, CreateRefused, EnrolRefused, EnrolmentCheck, Passkeys,
     Requests, StoreError, StoredPasskey, TransitionRefused,
@@ -40,20 +40,21 @@ struct RequestData {
     blocks: Vec<Block>,
 }
 
-/// A refusal's block on one credential for one session of one requester.
+/// A refusal's block on one credential for every session of one
+/// requester.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Block {
     requester: RequesterId,
-    session: String,
     credential: String,
     until: Timestamp,
 }
 
 impl RequestData {
-    fn audit(&mut self, request: &Request, now: Timestamp) {
+    fn audit(&mut self, request: &Request, event: AuditEvent, now: Timestamp) {
         self.audit.push(AuditEntry {
             request: request.id.clone(),
             digest: request.digest,
+            event,
             to: request.state,
             at: now,
             passkey: request.passkey.clone(),
@@ -87,32 +88,30 @@ impl Requests for MemoryRequests {
         let mut data = lock::recovered(&self.data);
         data.blocks.retain(|block| block.until > now);
         if let Some(block) = data.blocks.iter().find(|block| {
-            block.requester == request.requester
-                && block.session == request.session
-                && block.credential == request.credential
+            block.requester == request.requester && block.credential == request.credential
         }) {
             return Err(CreateRefused::Blocked { until: block.until });
         }
         let pending: Vec<&Request> = data
             .requests
             .values()
-            .filter(|stored| stored.state_at(now) == State::Pending)
+            .filter(|stored| {
+                stored.asked.requester == request.requester
+                    && stored.state_at(now) == State::Pending
+            })
             .collect();
-        if pending.len() >= self.limits.pending_total {
-            return Err(CreateRefused::ServerFull);
+        if pending.len() >= self.limits.pending_per_requester {
+            return Err(CreateRefused::RequesterFull);
         }
         let same_session = pending
             .iter()
-            .filter(|stored| {
-                stored.asked.requester == request.requester
-                    && stored.asked.session == request.session
-            })
+            .filter(|stored| stored.asked.session == request.session)
             .count();
         if same_session >= self.limits.pending_per_session {
             return Err(CreateRefused::SessionFull);
         }
         let stored = Request::pending(id, request, now, self.limits.pending_life);
-        data.audit(&stored, now);
+        data.audit(&stored, AuditEvent::Moved, now);
         data.requests.insert(stored.id.clone(), stored.clone());
         Ok(stored)
     }
@@ -184,7 +183,7 @@ impl Requests for MemoryRequests {
         request.ends = Some(now.saturating_add(request.asked.duration).unwrap_or(now));
         request.passkey = Some(approval.passkey().to_owned());
         data.challenges.remove(approval.challenge());
-        data.audit(&request, now);
+        data.audit(&request, AuditEvent::Moved, now);
         data.requests.insert(request.id.clone(), request.clone());
         Ok(request)
     }
@@ -214,12 +213,11 @@ impl Requests for MemoryRequests {
         if end == End::Denied {
             data.blocks.push(Block {
                 requester: request.asked.requester.clone(),
-                session: request.asked.session.clone(),
                 credential: request.asked.credential.clone(),
                 until: now.saturating_add(self.limits.refusal_block).unwrap_or(now),
             });
         }
-        data.audit(&request, now);
+        data.audit(&request, AuditEvent::Moved, now);
         data.requests.insert(request.id.clone(), request.clone());
         Ok(request)
     }
@@ -235,10 +233,12 @@ impl Requests for MemoryRequests {
         if request.state != State::Approved {
             return Err(TransitionRefused::WrongState(request.state));
         }
-        if let Some(kept) = &request.release {
-            return Ok(kept.clone());
+        if let Some(kept) = request.release.clone() {
+            data.audit(&request, AuditEvent::ReleasedAgain, now);
+            return Ok(kept);
         }
         request.release = Some(release.clone());
+        data.audit(&request, AuditEvent::Released, now);
         data.requests.insert(request.id.clone(), request);
         Ok(release)
     }
@@ -290,8 +290,12 @@ impl Passkeys for MemoryPasskeys {
         Ok(lock::recovered(&self.data).passkeys.clone())
     }
 
-    async fn set_setup_code(&self, code: Digest, expires: Timestamp) -> Result<(), StoreError> {
-        lock::recovered(&self.data).setup_code = Some((code, expires));
+    async fn set_setup_code(&self, code: Digest, expires: Timestamp) -> Result<(), EnrolRefused> {
+        let mut data = lock::recovered(&self.data);
+        if !data.passkeys.is_empty() {
+            return Err(EnrolRefused::AlreadyEnrolled);
+        }
+        data.setup_code = Some((code, expires));
         Ok(())
     }
 
@@ -327,6 +331,9 @@ impl Passkeys for MemoryPasskeys {
         now: Timestamp,
     ) -> Result<(), EnrolRefused> {
         let mut data = lock::recovered(&self.data);
+        if !data.passkeys.is_empty() {
+            return Err(EnrolRefused::AlreadyEnrolled);
+        }
         if !data.code_valid(code, now) {
             return Err(EnrolRefused::SetupCode);
         }

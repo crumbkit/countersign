@@ -22,6 +22,15 @@ const DUMMY: &str = "COUNTERSIGN_DUMMY";
 /// How long the command waits between two reads of a request's state.
 const POLL: Duration = Duration::from_secs(1);
 
+/// The server's code for a change that its store may or may not have kept.
+/// The command reads again, as it does while a request is pending.
+const STORE_UNKNOWN: &str = "countersign::store::unknown";
+
+/// The most reads the command makes, one every [`POLL`], while the server
+/// cannot tell what its store kept: 15 minutes, the life of a pending
+/// request. After the last, the command fails with the server's refusal.
+const MOST_UNKNOWN_READS: u32 = 900;
+
 /// The credential that `request` received.
 #[derive(Debug, Serialize, JsonSchema, Row)]
 pub(crate) struct Released {
@@ -104,6 +113,43 @@ fn client(server: &ServerArgs, environment: &Environment) -> Result<Client, Comm
     Client::new(server.port, &key)
 }
 
+/// Checks that the server's link is its own approval page of the request:
+/// `http://localhost:<port>/r/<id>`, so the command never shows another
+/// page for the owner to open.
+fn check_link(status: &RequestStatus, port: u16) -> Result<(), CommandError> {
+    let own = RequestId::parse(&status.id)
+        .is_some_and(|id| status.link == format!("http://localhost:{port}/r/{id}"));
+    if own {
+        Ok(())
+    } else {
+        Err(CommandError::Unexpected {
+            reason: format!(
+                "the server sent an approval link that is not http://localhost:{port}/r/<the request's ID>"
+            ),
+        })
+    }
+}
+
+/// Runs `call` again, every [`POLL`], while the server answers that it
+/// cannot tell what its store kept.
+async fn patiently<T, F>(call: impl Fn() -> F) -> Result<T, CommandError>
+where
+    F: Future<Output = Result<T, CommandError>>,
+{
+    let mut reads = 1;
+    loop {
+        match call().await {
+            Err(CommandError::Refused { server_code, .. })
+                if server_code == STORE_UNKNOWN && reads < MOST_UNKNOWN_READS =>
+            {
+                reads += 1;
+                clock::sleep(POLL).await;
+            }
+            answered => return answered,
+        }
+    }
+}
+
 /// Writes the approval link on standard error, so the caller sees it while
 /// the command waits and before the result prints.
 #[expect(
@@ -141,6 +187,7 @@ pub(crate) fn request(
     };
     block_on(async {
         let created = client.create(&asked).await?;
+        check_link(&created, client.port())?;
         show_link(&created);
         let answered = until_answered(&client, created).await?;
         match answered.state {
@@ -161,7 +208,7 @@ async fn until_answered(
 ) -> Result<RequestStatus, CommandError> {
     while status.state == State::Pending {
         clock::sleep(POLL).await;
-        status = client.status(&status.id).await?;
+        status = patiently(|| client.status(&status.id)).await?;
     }
     Ok(status)
 }
@@ -173,7 +220,7 @@ async fn receive(
     key: &ReleaseKey,
     status: &RequestStatus,
 ) -> Result<Released, CommandError> {
-    let release = client.release(&status.id).await?;
+    let release = patiently(|| client.release(&status.id)).await?;
     let value = open(key, status, &release)?;
     client.acknowledge(&status.id).await?;
     Ok(Released {
@@ -211,7 +258,7 @@ pub(crate) fn wait(
 ) -> Result<RequestState, CommandError> {
     let client = client(&args.server, environment)?;
     block_on(async {
-        let status = client.status(&args.id).await?;
+        let status = patiently(|| client.status(&args.id)).await?;
         let answered = until_answered(&client, status).await?;
         Ok(RequestState::from(&answered))
     })

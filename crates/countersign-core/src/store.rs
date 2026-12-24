@@ -15,9 +15,14 @@ use countersign_contract::State;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum StoreError {
-    /// The store did not answer, or refused the write.
+    /// The store did not answer, or refused the write, and wrote nothing.
     #[error("the store is unavailable")]
     Unavailable,
+    /// The store failed in a way that may have written the operation, such
+    /// as a lost answer after the write. The caller reads again to learn
+    /// what was kept.
+    #[error("the store may or may not have written the operation")]
+    Unknown,
 }
 
 /// Why a store refused a new request.
@@ -30,11 +35,12 @@ pub enum CreateRefused {
     /// The session already has as many pending requests as it may.
     #[error("the session already has the most pending requests it may have")]
     SessionFull,
-    /// The server already has as many pending requests as it may.
-    #[error("the server already has the most pending requests it may have")]
-    ServerFull,
-    /// The owner refused the same credential for this session lately.
-    #[error("the owner refused this credential for this session; ask again from {until}")]
+    /// The requester already has as many pending requests as it may.
+    #[error("the requester already has the most pending requests it may have")]
+    RequesterFull,
+    /// The owner refused the same credential for this requester lately,
+    /// whatever session asked.
+    #[error("the owner refused this credential for this requester; ask again from {until}")]
     Blocked {
         /// When the block ends.
         until: Timestamp,
@@ -130,7 +136,9 @@ pub trait Requests: Send + Sync {
     ) -> impl Future<Output = Result<Request, TransitionRefused>> + Send;
 
     /// Keeps the release of an approved request and returns the release
-    /// that the store keeps: the first one recorded.
+    /// that the store keeps: the first one recorded. Each call writes an
+    /// audit entry in the same step: released for the first, released
+    /// again for every later one.
     fn record_release(
         &self,
         id: &RequestId,
@@ -186,6 +194,9 @@ pub enum EnrolRefused {
     /// The enrolment check is unknown, used, expired or began with another code.
     #[error("the enrolment check is unknown, used or expired")]
     Check,
+    /// A passkey is already enrolled, so no setup code works.
+    #[error("a passkey is already enrolled")]
+    AlreadyEnrolled,
 }
 
 /// The enrolled passkeys, the setup code and the enrolment checks.
@@ -193,12 +204,13 @@ pub trait Passkeys: Send + Sync {
     /// Returns the enrolled passkeys.
     fn list(&self) -> impl Future<Output = Result<Vec<StoredPasskey>, StoreError>> + Send;
 
-    /// Sets the one setup code, by its digest, until `expires`.
+    /// Sets the one setup code, by its digest, until `expires`, unless a
+    /// passkey is already enrolled.
     fn set_setup_code(
         &self,
         code: Digest,
         expires: Timestamp,
-    ) -> impl Future<Output = Result<(), StoreError>> + Send;
+    ) -> impl Future<Output = Result<(), EnrolRefused>> + Send;
 
     /// Returns whether `code` is the unused, unexpired setup code.
     fn setup_code_valid(
@@ -220,8 +232,8 @@ pub trait Passkeys: Send + Sync {
         now: Timestamp,
     ) -> impl Future<Output = Result<Option<EnrolmentCheck>, StoreError>> + Send;
 
-    /// Uses the setup code and the check, and stores `passkey` in place of
-    /// any enrolled passkey, in one step.
+    /// Uses the setup code and the check, and stores `passkey`, in one
+    /// step. It refuses while a passkey is already enrolled.
     fn enrol(
         &self,
         check: &ChallengeId,

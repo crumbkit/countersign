@@ -112,8 +112,23 @@ pub struct Problem {
     pub detail: String,
 }
 
-/// The header that carries the requester key on every tool route.
-pub const REQUESTER_KEY_HEADER: &str = "countersign-requester-key";
+/// The header of every tool call that names the requester key, by the
+/// digest that `countersign_core::proof::key_id` gives. The key itself
+/// never travels.
+pub const REQUESTER_HEADER: &str = "countersign-requester";
+
+/// The header of every tool call that carries its 16 random bytes, in
+/// unpadded base64url. The server refuses a nonce it has already seen.
+pub const NONCE_HEADER: &str = "countersign-nonce";
+
+/// The header of every tool call that carries when it was made, in seconds
+/// since the Unix epoch. The server refuses a call more than 60 seconds
+/// from its own clock.
+pub const TIMESTAMP_HEADER: &str = "countersign-timestamp";
+
+/// The header that carries the HMAC-SHA256 of a tool call, or of the
+/// server's answer to it, under the requester key, in unpadded base64url.
+pub const MAC_HEADER: &str = "countersign-mac";
 
 /// The longest approval a request can ask for: 8 hours, in seconds.
 pub const MAX_DURATION_SECONDS: u32 = 8 * 60 * 60;

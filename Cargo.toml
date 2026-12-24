@@ -35,6 +35,10 @@ getrandom = { version = "0.4.4", features = ["sys_rng"] }
 hpke = { version = "0.15.3", default-features = false, features = ["alloc", "x25519", "chacha", "getrandom"] }
 # The SHA-256 digest of a request's exact bytes.
 sha2 = "0.11.3"
+# HMAC-SHA256: the countersign command signs each call, and the server each
+# answer, with the requester key, which never travels. Its verify compares
+# in constant time.
+hmac = "0.13.0"
 # BASE-24: the dummy value, the setup code and the requester key are held
 # in types whose Debug prints a placeholder.
 secrecy = "0.10.3"

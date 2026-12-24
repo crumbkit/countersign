@@ -12,7 +12,8 @@ pub struct Requester {
     pub id: RequesterId,
     /// Where the requester runs, as the page shows it: "An agent on `label`".
     pub label: String,
-    /// The key it sends in the requester-key header.
+    /// The key that signs its calls and the server's answers to them. It
+    /// never travels: a call names it by `countersign_core::proof::key_id`.
     pub key: SecretString,
 }
 

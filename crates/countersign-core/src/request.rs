@@ -118,15 +118,29 @@ impl End {
     }
 }
 
-/// One transition of a request, written in the same step as the
-/// transition. It holds no value.
+/// What an audit entry records.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuditEvent {
+    /// The request moved to the entry's state.
+    Moved,
+    /// The request's release was sent for the first time.
+    Released,
+    /// The request's kept release was sent again.
+    ReleasedAgain,
+}
+
+/// One transition or release of a request, written in the same step as
+/// it. It holds no value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuditEntry {
     /// The request.
     pub request: RequestId,
     /// The digest of its bytes.
     pub digest: Digest,
-    /// The state it moved to.
+    /// What happened.
+    pub event: AuditEvent,
+    /// The state the request moved to, or the state it was in when its
+    /// release was sent.
     pub to: State,
     /// When.
     pub at: Timestamp,

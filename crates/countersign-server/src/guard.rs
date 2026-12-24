@@ -1,5 +1,5 @@
 //! The checks that run before a route: the `Host` header, the `Origin`
-//! header and the requester key.
+//! header and the proof that a tool call carries.
 //!
 //! The `Host` check stops DNS rebinding only. A page on another site can
 //! still make a browser send a POST to localhost, so every browser route
@@ -8,13 +8,16 @@
 //! countersign command sends none and a browser always sends one on a
 //! cross-site POST.
 
+use bytes::Bytes;
+use countersign_contract::{MAC_HEADER, NONCE_HEADER, REQUESTER_HEADER, TIMESTAMP_HEADER};
+use countersign_core::ids::from_base64url;
+use countersign_core::proof::{Call, NONCE_BYTES, key_id};
 use http::HeaderMap;
 use http::header::{HOST, ORIGIN};
+use jiff::Timestamp;
 use secrecy::ExposeSecret as _;
-use subtle::ConstantTimeEq as _;
 
 use crate::config::{Config, Requester};
-use countersign_contract::REQUESTER_KEY_HEADER;
 
 /// Whether the request has exactly one `Host` header, and it is
 /// `localhost:<port>`.
@@ -49,15 +52,60 @@ pub(crate) fn origin(headers: &HeaderMap, config: &Config) -> Origin {
     }
 }
 
-/// The requester whose key the request carries, compared in constant time.
-pub(crate) fn requester<'c>(headers: &HeaderMap, config: &'c Config) -> Option<&'c Requester> {
-    let mut keys = headers.get_all(REQUESTER_KEY_HEADER).iter();
-    let presented = match (keys.next(), keys.next()) {
-        (Some(key), None) => key.as_bytes(),
-        _ => return None,
+/// How far a call's timestamp may be from the server's clock, in seconds.
+const MOST_SKEW_SECONDS: u64 = 60;
+
+/// A tool call whose MAC the server checked: its requester and its nonce.
+#[derive(Debug)]
+pub(crate) struct Proved<'c> {
+    /// The requester whose key signed the call.
+    pub(crate) requester: &'c Requester,
+    /// The call's nonce, which the answer's MAC covers.
+    pub(crate) nonce: [u8; NONCE_BYTES],
+}
+
+/// The one value of the header `name`, as text.
+fn one<'h>(headers: &'h HeaderMap, name: &str) -> Option<&'h str> {
+    let mut values = headers.get_all(name).iter();
+    match (values.next(), values.next()) {
+        (Some(value), None) => value.to_str().ok(),
+        _ => None,
+    }
+}
+
+/// The requester that signed `request`, when its MAC is right under that
+/// requester's key and its timestamp is within 60 seconds of `now`. It
+/// keeps nothing, so a call that fails the check uses up no nonce.
+pub(crate) fn proved<'c>(
+    request: &http::Request<Bytes>,
+    config: &'c Config,
+    now: Timestamp,
+) -> Option<Proved<'c>> {
+    let headers = request.headers();
+    let named = one(headers, REQUESTER_HEADER)?;
+    let nonce: [u8; NONCE_BYTES] = from_base64url(one(headers, NONCE_HEADER)?)?
+        .try_into()
+        .ok()?;
+    let timestamp: i64 = one(headers, TIMESTAMP_HEADER)?.parse().ok()?;
+    if now.as_second().abs_diff(timestamp) > MOST_SKEW_SECONDS {
+        return None;
+    }
+    let mac = from_base64url(one(headers, MAC_HEADER)?)?;
+    let requester = config
+        .requesters
+        .iter()
+        .find(|requester| key_id(requester.key.expose_secret().as_bytes()) == named)?;
+    let call = Call {
+        requester: named,
+        method: request.method().as_str(),
+        path: request
+            .uri()
+            .path_and_query()
+            .map_or("/", |path| path.as_str()),
+        nonce: &nonce,
+        timestamp,
+        body: request.body(),
     };
-    config.requesters.iter().find(|requester| {
-        let key = requester.key.expose_secret().as_bytes();
-        key.len() == presented.len() && bool::from(key.ct_eq(presented))
-    })
+    call.verify(requester.key.expose_secret().as_bytes(), &mac)
+        .then_some(Proved { requester, nonce })
 }

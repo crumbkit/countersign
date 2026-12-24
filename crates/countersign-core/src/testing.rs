@@ -24,7 +24,7 @@ use crate::approval::{
 use crate::ids::{ChallengeId, Digest, RequestId, RequesterId};
 use crate::lock;
 use crate::release::{PublicKey, SealedRelease};
-use crate::request::{AuditEntry, End, NewRequest, Request};
+use crate::request::{AuditEntry, AuditEvent, End, NewRequest, Request};
 use crate::store::{
     Challenge, CreateRefused, EnrolRefused, EnrolmentCheck, Passkeys, Requests, StoreError,
     StoredPasskey, TransitionRefused,
@@ -209,7 +209,7 @@ async fn state_of<R: Requests>(store: &R, id: &RequestId, now: Timestamp) -> Sta
 }
 
 /// Runs every case of the requests contract on stores that `make` makes,
-/// each empty and with [`Limits::SLICE_1`].
+/// each empty and with [`Limits::SLICE_1`](crate::limits::Limits::SLICE_1).
 ///
 /// # Panics
 ///
@@ -227,10 +227,12 @@ where
     a_challenge_for_one_request_does_not_approve_another(&make()).await;
     a_final_request_cannot_be_approved(&make()).await;
     a_fourth_pending_request_for_one_session_is_refused(&make()).await;
-    the_twenty_first_pending_request_is_refused(&make()).await;
-    a_refusal_blocks_the_same_credential_for_30_minutes(&make()).await;
+    the_twenty_first_pending_request_of_one_requester_is_refused(&make()).await;
+    a_requester_with_twenty_pending_requests_does_not_block_another(&make()).await;
+    a_refusal_blocks_the_same_credential_for_every_session_for_30_minutes(&make()).await;
     the_first_release_is_kept_and_acknowledged(&make()).await;
     every_transition_has_its_audit_entry(&make()).await;
+    every_release_and_resend_has_its_audit_entry(&make()).await;
 }
 
 async fn a_created_request_is_pending_and_reads_back<R: Requests>(store: &R) {
@@ -337,8 +339,8 @@ async fn a_challenge_for_one_request_does_not_approve_another<R: Requests>(store
 async fn a_final_request_cannot_be_approved<R: Requests>(store: &R) {
     let now = start();
     for end in [End::Denied, End::Withdrawn] {
-        let session = format!("{end:?}");
-        let request = created(store, asked("mac", &session, "COUNTERSIGN_DUMMY"), now).await;
+        let credential = format!("{end:?}");
+        let request = created(store, asked("mac", "s1", &credential), now).await;
         let approval = approval_of(store, &request, now).await;
         assert!(store.finish(&request.id, end, now).await.is_ok());
         assert_eq!(
@@ -348,7 +350,7 @@ async fn a_final_request_cannot_be_approved<R: Requests>(store: &R) {
             end.state().name()
         );
     }
-    let request = created(store, asked("mac", "late", "COUNTERSIGN_DUMMY"), now).await;
+    let request = created(store, asked("mac", "late", "LATE"), now).await;
     let approval = approval_of(store, &request, later(now, 14)).await;
     assert_eq!(
         store.approve(approval, later(now, 15)).await,
@@ -385,7 +387,7 @@ async fn a_fourth_pending_request_for_one_session_is_refused<R: Requests>(store:
     );
 }
 
-async fn the_twenty_first_pending_request_is_refused<R: Requests>(store: &R) {
+async fn the_twenty_first_pending_request_of_one_requester_is_refused<R: Requests>(store: &R) {
     let now = start();
     for index in 0..20 {
         let session = format!("s{index}");
@@ -396,34 +398,54 @@ async fn the_twenty_first_pending_request_is_refused<R: Requests>(store: &R) {
             .create(asked("mac", "s99", "COUNTERSIGN_DUMMY"), now)
             .await
             .err(),
-        Some(CreateRefused::ServerFull),
-        "the twenty-first pending request is refused"
+        Some(CreateRefused::RequesterFull),
+        "the twenty-first pending request of one requester is refused"
     );
 }
 
-async fn a_refusal_blocks_the_same_credential_for_30_minutes<R: Requests>(store: &R) {
+async fn a_requester_with_twenty_pending_requests_does_not_block_another<R: Requests>(store: &R) {
+    let now = start();
+    for index in 0..20 {
+        let session = format!("s{index}");
+        created(store, asked("mac", &session, "COUNTERSIGN_DUMMY"), now).await;
+    }
+    assert!(
+        store
+            .create(asked("github", "s1", "COUNTERSIGN_DUMMY"), now)
+            .await
+            .is_ok(),
+        "a requester with twenty pending requests does not block another"
+    );
+}
+
+async fn a_refusal_blocks_the_same_credential_for_every_session_for_30_minutes<R: Requests>(
+    store: &R,
+) {
     let now = start();
     let request = created(store, asked("mac", "s1", "COUNTERSIGN_DUMMY"), now).await;
     assert!(store.finish(&request.id, End::Denied, now).await.is_ok());
     let until = later(now, 30);
-    assert_eq!(
-        store
-            .create(asked("mac", "s1", "COUNTERSIGN_DUMMY"), later(now, 29))
-            .await
-            .err(),
-        Some(CreateRefused::Blocked { until }),
-        "a request within 30 minutes of a refusal is refused"
-    );
-    assert!(
-        store
-            .create(asked("mac", "s2", "COUNTERSIGN_DUMMY"), now)
-            .await
-            .is_ok()
-    );
+    for session in ["s1", "s2"] {
+        assert_eq!(
+            store
+                .create(asked("mac", session, "COUNTERSIGN_DUMMY"), later(now, 29))
+                .await
+                .err(),
+            Some(CreateRefused::Blocked { until }),
+            "a request from session {session} within 30 minutes of a refusal is refused"
+        );
+    }
     assert!(store.create(asked("mac", "s1", "OTHER"), now).await.is_ok());
     assert!(
         store
-            .create(asked("mac", "s1", "COUNTERSIGN_DUMMY"), until)
+            .create(asked("github", "s1", "COUNTERSIGN_DUMMY"), now)
+            .await
+            .is_ok(),
+        "a refusal blocks only the requester it was made for"
+    );
+    assert!(
+        store
+            .create(asked("mac", "s2", "COUNTERSIGN_DUMMY"), until)
             .await
             .is_ok()
     );
@@ -484,10 +506,48 @@ async fn every_transition_has_its_audit_entry<R: Requests>(store: &R) {
         Some(AuditEntry {
             request: request.id.clone(),
             digest: request.digest,
+            event: AuditEvent::Moved,
             to: State::Approved,
             at: now,
             passkey: Some("test passkey".to_owned()),
         })
+    );
+}
+
+async fn every_release_and_resend_has_its_audit_entry<R: Requests>(store: &R) {
+    let now = start();
+    let request = created(store, asked("mac", "s1", "COUNTERSIGN_DUMMY"), now).await;
+    let approval = approval_of(store, &request, now).await;
+    assert!(store.approve(approval, now).await.is_ok());
+    let release = SealedRelease {
+        encapsulated_key: vec![1],
+        ciphertext: vec![2],
+    };
+    for _ in 0..3 {
+        assert!(
+            store
+                .record_release(&request.id, release.clone(), later(now, 1))
+                .await
+                .is_ok()
+        );
+    }
+    let events: Vec<(AuditEvent, State)> = store
+        .audit(&request.id)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|entry| (entry.event, entry.to))
+        .collect();
+    assert_eq!(
+        events,
+        vec![
+            (AuditEvent::Moved, State::Pending),
+            (AuditEvent::Moved, State::Approved),
+            (AuditEvent::Released, State::Approved),
+            (AuditEvent::ReleasedAgain, State::Approved),
+            (AuditEvent::ReleasedAgain, State::Approved),
+        ],
+        "the first release and each resend have their audit entry"
     );
 }
 
@@ -539,7 +599,7 @@ where
 {
     a_setup_code_works_once(&make()).await;
     a_setup_code_does_not_work_after_10_minutes(&make()).await;
-    an_enrolment_replaces_the_passkey(&make()).await;
+    a_setup_code_is_refused_while_a_passkey_is_enrolled(&make()).await;
 }
 
 fn check_for(code: Digest, now: Timestamp) -> EnrolmentCheck {
@@ -570,7 +630,7 @@ async fn a_setup_code_works_once<P: Passkeys>(store: &P) {
     );
     assert_eq!(
         store.enrol(&second.id, &code, passkey(now), now).await,
-        Err(EnrolRefused::SetupCode),
+        Err(EnrolRefused::AlreadyEnrolled),
         "a setup code works once"
     );
     assert_eq!(store.setup_code_valid(&code, now).await, Ok(false));
@@ -593,7 +653,7 @@ async fn a_setup_code_does_not_work_after_10_minutes<P: Passkeys>(store: &P) {
     assert_eq!(store.list().await.map(|list| list.len()), Ok(0));
 }
 
-async fn an_enrolment_replaces_the_passkey<P: Passkeys>(store: &P) {
+async fn a_setup_code_is_refused_while_a_passkey_is_enrolled<P: Passkeys>(store: &P) {
     let now = start();
     let code = Digest::of(b"CODE");
     assert!(store.set_setup_code(code, later(now, 10)).await.is_ok());
@@ -611,12 +671,20 @@ async fn an_enrolment_replaces_the_passkey<P: Passkeys>(store: &P) {
         Ok(())
     );
     let again = Digest::of(b"AGAIN");
-    assert!(store.set_setup_code(again, later(now, 10)).await.is_ok());
+    assert_eq!(
+        store.set_setup_code(again, later(now, 10)).await,
+        Err(EnrolRefused::AlreadyEnrolled),
+        "a setup code is refused while a passkey is enrolled"
+    );
     let check = check_for(again, now);
     assert!(store.add_check(check.clone()).await.is_ok());
     let mut newer = passkey(now);
     newer.credential_id = vec![7];
-    assert_eq!(store.enrol(&check.id, &again, newer, now).await, Ok(()));
+    assert_eq!(
+        store.enrol(&check.id, &again, newer, now).await,
+        Err(EnrolRefused::AlreadyEnrolled),
+        "an enrolment is refused while a passkey is enrolled"
+    );
     let ids: Vec<Vec<u8>> = store
         .list()
         .await
@@ -624,10 +692,10 @@ async fn an_enrolment_replaces_the_passkey<P: Passkeys>(store: &P) {
         .into_iter()
         .map(|passkey| passkey.credential_id)
         .collect();
-    assert_eq!(ids, vec![vec![7]], "an enrolment replaces the passkey");
+    assert_eq!(ids, vec![vec![1, 2, 3]], "the enrolled passkey stays");
     assert!(
         store
-            .record_use(&[7], serde_json::json!({"counter": 5}), now)
+            .record_use(&[1, 2, 3], serde_json::json!({"counter": 5}), now)
             .await
             .is_ok()
     );
@@ -646,13 +714,23 @@ pub enum Operation {
     Finish,
 }
 
-/// A store that fails the next call of one chosen operation with
-/// [`StoreError::Unavailable`], as a crash at that point would, and passes
-/// every other call to the store it wraps.
+/// When a chosen call of [`Faulty`] fails.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fault {
+    /// Before the write, with [`StoreError::Unavailable`].
+    Before(Operation),
+    /// After the write, with [`StoreError::Unknown`].
+    After(Operation),
+}
+
+/// A store that fails the next call of one chosen operation, as a crash at
+/// that point would, and passes every other call to the store it wraps.
+/// The call fails either before the write, with
+/// [`StoreError::Unavailable`], or after it, with [`StoreError::Unknown`].
 #[derive(Debug)]
 pub struct Faulty<R> {
     inner: R,
-    fail: Mutex<Option<Operation>>,
+    fail: Mutex<Option<Fault>>,
 }
 
 impl<R> Faulty<R> {
@@ -664,18 +742,41 @@ impl<R> Faulty<R> {
         }
     }
 
-    /// Fails the next call of `operation`.
+    /// Fails the next call of `operation` before it writes anything.
     pub fn fail_next(&self, operation: Operation) {
-        *lock::recovered(&self.fail) = Some(operation);
+        *lock::recovered(&self.fail) = Some(Fault::Before(operation));
     }
 
-    fn fails(&self, operation: Operation) -> bool {
+    /// Lets the next call of `operation` write, then fails it with
+    /// [`StoreError::Unknown`], as a lost answer would.
+    pub fn fail_after_write(&self, operation: Operation) {
+        *lock::recovered(&self.fail) = Some(Fault::After(operation));
+    }
+
+    fn take(&self, fault: Fault) -> bool {
         let mut fail = lock::recovered(&self.fail);
-        if *fail == Some(operation) {
+        if *fail == Some(fault) {
             *fail = None;
             return true;
         }
         false
+    }
+
+    /// Runs `write` unless the next call of `operation` fails before it,
+    /// and reports [`StoreError::Unknown`] after it when it fails after.
+    async fn around<T>(
+        &self,
+        operation: Operation,
+        write: impl Future<Output = Result<T, TransitionRefused>>,
+    ) -> Result<T, TransitionRefused> {
+        if self.take(Fault::Before(operation)) {
+            return Err(StoreError::Unavailable.into());
+        }
+        let written = write.await;
+        if self.take(Fault::After(operation)) {
+            return Err(StoreError::Unknown.into());
+        }
+        written
     }
 }
 
@@ -717,10 +818,8 @@ impl<R: Requests> Requests for Faulty<R> {
         approval: VerifiedApproval,
         now: Timestamp,
     ) -> Result<Request, TransitionRefused> {
-        if self.fails(Operation::Approve) {
-            return Err(StoreError::Unavailable.into());
-        }
-        self.inner.approve(approval, now).await
+        self.around(Operation::Approve, self.inner.approve(approval, now))
+            .await
     }
 
     async fn finish(
@@ -729,10 +828,8 @@ impl<R: Requests> Requests for Faulty<R> {
         end: End,
         now: Timestamp,
     ) -> Result<Request, TransitionRefused> {
-        if self.fails(Operation::Finish) {
-            return Err(StoreError::Unavailable.into());
-        }
-        self.inner.finish(id, end, now).await
+        self.around(Operation::Finish, self.inner.finish(id, end, now))
+            .await
     }
 
     async fn record_release(
@@ -741,10 +838,11 @@ impl<R: Requests> Requests for Faulty<R> {
         release: SealedRelease,
         now: Timestamp,
     ) -> Result<SealedRelease, TransitionRefused> {
-        if self.fails(Operation::RecordRelease) {
-            return Err(StoreError::Unavailable.into());
-        }
-        self.inner.record_release(id, release, now).await
+        self.around(
+            Operation::RecordRelease,
+            self.inner.record_release(id, release, now),
+        )
+        .await
     }
 
     fn audit(
