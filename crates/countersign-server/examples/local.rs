@@ -160,7 +160,10 @@ async fn main() -> ExitCode {
         action: dummy,
         credentials: vec![DummyCredential::NAME.to_owned()],
     };
-    let app = App::new(config, backend);
+    let app = match App::new(config, backend) {
+        Ok(app) => app,
+        Err(error) => return fail(&error.to_string()),
+    };
     let Ok(code) = app.issue_setup_code(clock::now()).await else {
         return fail("could not make a setup code");
     };

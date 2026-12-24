@@ -15,6 +15,7 @@ pub mod ids;
 pub mod limits;
 pub mod lock;
 pub mod memory;
+pub mod proof;
 pub mod release;
 pub mod request;
 pub mod setup;
@@ -27,7 +28,7 @@ pub use countersign_contract::State;
 pub use ids::{ChallengeId, Digest, RandomError, RequestId, RequesterId};
 pub use limits::Limits;
 pub use release::{PublicKey, ReleaseKey, SealedRelease};
-pub use request::{AuditEntry, End, NewRequest, Request};
+pub use request::{AuditEntry, AuditEvent, End, NewRequest, Request};
 pub use setup::SetupCode;
 pub use store::{
     Action, ActionError, Challenge, CreateRefused, EnrolRefused, EnrolmentCheck, Passkeys,

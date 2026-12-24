@@ -12,18 +12,27 @@
 
 use std::path::PathBuf;
 use std::process::Stdio;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bytes::Bytes;
+use countersign_contract::{
+    MAC_HEADER, NONCE_HEADER, NewRequest, REQUESTER_HEADER, Release, RequestStatus, State,
+    TIMESTAMP_HEADER,
+};
 use countersign_core::clock;
+use countersign_core::ids::{base64url, from_base64url, random};
 use countersign_core::memory::{DummyCredential, MemoryPasskeys, MemoryRequests};
+use countersign_core::proof;
+use countersign_core::release::seal;
 use countersign_core::{Limits, RequesterId};
+use countersign_core::{PublicKey, RequestId};
 use countersign_passkey::PasskeyVerifier;
 use countersign_server::{App, Backend, Config, Listeners, Requester};
 use http::Method;
 use http_body_util::BodyExt as _;
 use secrecy::{ExposeSecret as _, SecretString};
-use tokio::io::{AsyncBufReadExt as _, BufReader};
+use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::process::{Child, Command};
 use url::Url;
 use webauthn_authenticator_rs::WebauthnAuthenticator as _;
@@ -71,7 +80,7 @@ impl Running {
             action: dummy,
             credentials: vec![DummyCredential::NAME.to_owned()],
         };
-        let app = App::new(config, backend);
+        let app = App::new(config, backend).unwrap();
         let folder = tempfile::tempdir().unwrap();
         std::fs::write(folder.path().join("requester-key"), format!("{KEY}\n")).unwrap();
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
@@ -371,14 +380,17 @@ async fn withdraw_ends_a_pending_request_and_request_then_fails_as_withdrawn() {
     clippy::disallowed_methods,
     reason = "the test replaces the key file with a wrong key"
 )]
-async fn a_wrong_requester_key_is_refused_by_the_server() {
+async fn a_key_file_that_this_server_did_not_write_is_reported() {
     let running = Running::start().await;
     std::fs::write(running.key_file(), "another-key").unwrap();
     let printed = finished(running.countersign(ASK)).await;
     assert_ne!(printed.code, 0);
-    assert_eq!(code_of(&printed), "countersign::server::refused");
+    assert_eq!(code_of(&printed), "countersign::server::unproven");
+    let port = running.port;
     assert!(
-        printed.stdout.contains("countersign::requesters::refused"),
+        printed.stdout.contains(&format!(
+            "the server on port {port} did not write this key file; pass the right --port or restart the server"
+        )),
         "{}",
         printed.stdout
     );
@@ -438,4 +450,362 @@ async fn a_stopped_server_is_reported_as_unreachable() {
     let printed = finished(child).await;
     assert_ne!(printed.code, 0);
     assert_eq!(code_of(&printed), "countersign::server::unreachable");
+}
+
+/// The value that a fake server seals to the request's key.
+const FAKE_VALUE: &str = "fake-value-that-must-not-print";
+
+/// How a fake server on a free port answers the countersign command. Each
+/// fake answers `approved` at once and seals [`FAKE_VALUE`] to the request's
+/// own public key, so only the answers' MACs stand between it and a value
+/// printed as the owner's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fake {
+    /// Holds the requester key and signs every answer: the control.
+    Honest,
+    /// Does not hold the requester key, and signs with another.
+    Impostor,
+    /// Signs each answer's body, then sends the body with a byte added.
+    AlteredBody,
+    /// Signs each answer as a 409, and sends it as a success.
+    AlteredStatus,
+    /// Sends the call's own MAC back as the answer's MAC.
+    Reflected,
+    /// Holds the key and signs, but its link names another page.
+    OtherLink,
+    /// Holds the key and signs, and answers its first three fetches of
+    /// the release with `countersign::store::unknown`.
+    UnknownFirst,
+}
+
+/// How many fetches of the release a fake server answers with
+/// `countersign::store::unknown` before it sends the release.
+const UNKNOWN_FETCHES: u32 = 3;
+
+/// One call that a fake server read.
+struct Call {
+    method: String,
+    path: String,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+}
+
+impl Call {
+    fn header(&self, name: &str) -> &str {
+        self.headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map_or("", |(_, value)| value.as_str())
+    }
+}
+
+/// Reads one call from `reader`, or `None` at the end of the connection.
+async fn read_call(reader: &mut BufReader<tokio::net::TcpStream>) -> Option<Call> {
+    let mut line = String::new();
+    if reader.read_line(&mut line).await.ok()? == 0 {
+        return None;
+    }
+    let mut words = line.split_whitespace();
+    let method = words.next()?.to_owned();
+    let path = words.next()?.to_owned();
+    let mut headers = Vec::new();
+    loop {
+        let mut line = String::new();
+        reader.read_line(&mut line).await.ok()?;
+        let line = line.trim_end();
+        if line.is_empty() {
+            break;
+        }
+        let (name, value) = line.split_once(':')?;
+        headers.push((name.trim().to_owned(), value.trim().to_owned()));
+    }
+    let length: usize = headers
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+        .and_then(|(_, value)| value.parse().ok())
+        .unwrap_or(0);
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).await.ok()?;
+    Some(Call {
+        method,
+        path,
+        headers,
+        body,
+    })
+}
+
+/// The answer of a fake server: its status, its body and its MAC.
+fn fake_answer(
+    fake: Fake,
+    port: u16,
+    call: &Call,
+    asked: &Mutex<Option<(RequestId, PublicKey)>>,
+    unknowns: &std::sync::atomic::AtomicU32,
+) -> (u16, Vec<u8>, String) {
+    let link_of = |id: &RequestId| match fake {
+        Fake::OtherLink => format!("http://evil.example/r/{id}"),
+        Fake::Honest
+        | Fake::Impostor
+        | Fake::AlteredBody
+        | Fake::AlteredStatus
+        | Fake::Reflected
+        | Fake::UnknownFirst => format!("http://localhost:{port}/r/{id}"),
+    };
+    let status_of = |id: &RequestId, state: State| RequestStatus {
+        id: id.to_string(),
+        link: link_of(id),
+        state,
+        credential: "COUNTERSIGN_DUMMY".to_owned(),
+        expires_at: clock::now(),
+        ends_at: None,
+    };
+    let (status, body) = if call.method == "POST" && call.path == "/api/requests" {
+        let new: NewRequest = serde_json::from_slice(&call.body).unwrap();
+        let key = PublicKey::from_slice(&from_base64url(&new.public_key).unwrap()).unwrap();
+        let id = RequestId::new().unwrap();
+        *countersign_core::lock::recovered(asked) = Some((id.clone(), key));
+        (
+            201,
+            serde_json::to_vec(&status_of(&id, State::Approved)).unwrap(),
+        )
+    } else {
+        let (id, key) = countersign_core::lock::recovered(asked).clone().unwrap();
+        if call.path.ends_with("/release")
+            && fake == Fake::UnknownFirst
+            && unknowns.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < UNKNOWN_FETCHES
+        {
+            let problem = serde_json::json!({
+                "code": "countersign::store::unknown",
+                "detail": "the server could not tell whether its store kept the change",
+            });
+            (503, problem.to_string().into_bytes())
+        } else if call.path.ends_with("/release") {
+            let sealed = seal(&key, &id, FAKE_VALUE.as_bytes()).unwrap();
+            let release = Release {
+                id: id.to_string(),
+                encapsulated_key: base64url(&sealed.encapsulated_key),
+                ciphertext: base64url(&sealed.ciphertext),
+            };
+            (200, serde_json::to_vec(&release).unwrap())
+        } else if call.path.ends_with("/acknowledge") {
+            (
+                200,
+                serde_json::to_vec(&status_of(&id, State::Completed)).unwrap(),
+            )
+        } else {
+            (
+                200,
+                serde_json::to_vec(&status_of(&id, State::Approved)).unwrap(),
+            )
+        }
+    };
+    let nonce: [u8; proof::NONCE_BYTES] = from_base64url(call.header(NONCE_HEADER))
+        .and_then(|nonce| nonce.try_into().ok())
+        .unwrap_or_default();
+    let sign = |key: &str, status: u16, body: &[u8]| {
+        base64url(
+            &proof::Answer {
+                nonce: &nonce,
+                status,
+                body,
+            }
+            .sign(key.as_bytes()),
+        )
+    };
+    match fake {
+        Fake::Honest | Fake::OtherLink | Fake::UnknownFirst => {
+            let mac = sign(KEY, status, &body);
+            (status, body, mac)
+        }
+        Fake::Impostor => {
+            let mac = sign("an-impostors-own-key", status, &body);
+            (status, body, mac)
+        }
+        Fake::AlteredBody => {
+            let mac = sign(KEY, status, &body);
+            let mut altered = body;
+            altered.push(b' ');
+            (status, altered, mac)
+        }
+        Fake::AlteredStatus => {
+            let mac = sign(KEY, 409, &body);
+            (status, body, mac)
+        }
+        Fake::Reflected => (status, body, call.header(MAC_HEADER).to_owned()),
+    }
+}
+
+/// Starts a fake server on a free port of 127.0.0.1, and returns its port
+/// and its task, which the test aborts.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test owns the fake server's tasks and aborts them when it ends"
+)]
+async fn fake_server(fake: Fake) -> (u16, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let asked = Arc::new(Mutex::new(None));
+    let unknowns = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let task = tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let asked = Arc::clone(&asked);
+            let unknowns = Arc::clone(&unknowns);
+            tokio::spawn(async move {
+                let mut reader = BufReader::new(stream);
+                while let Some(call) = read_call(&mut reader).await {
+                    let (status, body, mac) = fake_answer(fake, port, &call, &asked, &unknowns);
+                    let head = format!(
+                        "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\n{MAC_HEADER}: {mac}\r\n\r\n",
+                        body.len()
+                    );
+                    let stream = reader.get_mut();
+                    if stream.write_all(head.as_bytes()).await.is_err()
+                        || stream.write_all(&body).await.is_err()
+                    {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    (port, task)
+}
+
+/// Runs `request` against a fake server, and returns what it printed.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test writes the key file that the command reads"
+)]
+async fn request_from(fake: Fake) -> Printed {
+    let (port, task) = fake_server(fake).await;
+    let folder = tempfile::tempdir().unwrap();
+    let key_file = folder.path().join("requester-key");
+    std::fs::write(&key_file, KEY).unwrap();
+    let child = Command::new(env!("CARGO_BIN_EXE_countersign"))
+        .args(ASK)
+        .args(["--port", &port.to_string(), "--key-file"])
+        .arg(&key_file)
+        .env("XDG_STATE_HOME", folder.path())
+        .env("COUNTERSIGN_USAGE_LOG", "off")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let printed = finished(child).await;
+    task.abort();
+    printed
+}
+
+/// Asserts that the command failed with `code` and printed no value.
+fn assert_refused_without_a_value(printed: &Printed, code: &str) {
+    assert_ne!(printed.code, 0, "{}", printed.stdout);
+    assert_eq!(code_of(printed), code, "{}", printed.stdout);
+    assert!(
+        !printed.stdout.contains(FAKE_VALUE) && !printed.stderr.contains(FAKE_VALUE),
+        "no value is printed: {}{}",
+        printed.stdout,
+        printed.stderr
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_server_that_holds_the_key_and_signs_its_answers_is_believed() {
+    let printed = request_from(Fake::Honest).await;
+    assert_eq!(printed.code, 0, "{}{}", printed.stdout, printed.stderr);
+    assert_eq!(json(&printed.stdout)["data"]["value"], FAKE_VALUE);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_impostor_answering_approved_gets_no_value_printed() {
+    let printed = request_from(Fake::Impostor).await;
+    assert_refused_without_a_value(&printed, "countersign::server::unproven");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_answer_with_an_altered_body_prints_no_value() {
+    let printed = request_from(Fake::AlteredBody).await;
+    assert_refused_without_a_value(&printed, "countersign::server::unproven");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_answer_with_an_altered_status_is_refused() {
+    let printed = request_from(Fake::AlteredStatus).await;
+    assert_refused_without_a_value(&printed, "countersign::server::unproven");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_call_reflected_as_an_answer_is_refused() {
+    let printed = request_from(Fake::Reflected).await;
+    assert_refused_without_a_value(&printed, "countersign::server::unproven");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_link_that_is_not_this_servers_page_is_refused() {
+    let printed = request_from(Fake::OtherLink).await;
+    assert_refused_without_a_value(&printed, "countersign::server::unexpected");
+    assert!(
+        !printed.stderr.contains("evil.example"),
+        "the link is not shown: {}",
+        printed.stderr
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_answer_reflected_as_a_call_is_refused() {
+    let running = Running::start().await;
+    let path = "/api/requests/AAAAAAAAAAAAAAAAAAAAAA";
+    let requester = proof::key_id(KEY.as_bytes());
+    let at = clock::now();
+    let call = |nonce: [u8; proof::NONCE_BYTES], mac: &str| {
+        http::Request::builder()
+            .method(Method::GET)
+            .uri(path)
+            .header("host", format!("localhost:{}", running.port))
+            .header(REQUESTER_HEADER, requester.as_str())
+            .header(NONCE_HEADER, base64url(&nonce))
+            .header(TIMESTAMP_HEADER, at.as_second().to_string())
+            .header(MAC_HEADER, mac)
+            .body(Bytes::new())
+            .unwrap()
+    };
+    let nonce = random().unwrap();
+    let mac = proof::Call {
+        requester: &requester,
+        method: "GET",
+        path,
+        nonce: &nonce,
+        timestamp: at.as_second(),
+        body: b"",
+    }
+    .sign(KEY.as_bytes());
+    let answer = running.app.handle(call(nonce, &base64url(&mac)), at).await;
+    assert_eq!(answer.status().as_u16(), 404, "the proved call is answered");
+    let answer_mac = answer
+        .headers()
+        .get(MAC_HEADER)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let replayed = running
+        .app
+        .handle(call(random().unwrap(), &answer_mac), at)
+        .await;
+    assert_eq!(
+        replayed.status().as_u16(),
+        401,
+        "an answer's MAC is no call's MAC"
+    );
+    let again = running.app.handle(call(nonce, &answer_mac), at).await;
+    assert_eq!(again.status().as_u16(), 401);
+    running.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn request_keeps_waiting_while_the_server_answers_store_unknown() {
+    let printed = request_from(Fake::UnknownFirst).await;
+    assert_eq!(printed.code, 0, "{}{}", printed.stdout, printed.stderr);
+    assert_eq!(json(&printed.stdout)["data"]["value"], FAKE_VALUE);
 }

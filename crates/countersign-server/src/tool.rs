@@ -1,21 +1,30 @@
 //! The tool routes under `/api/`, which the countersign command calls. Each
-//! needs the requester key and refuses a request that carries an `Origin`.
-//! A requester reads, withdraws and fetches only its own requests.
+//! needs a call signed with the requester key, with a fresh nonce, and
+//! refuses a request that carries an `Origin`. Each answer to a signed call
+//! carries the MAC of the answer under the same key. A requester reads,
+//! withdraws and fetches only its own requests.
 
 use bytes::Bytes;
-use countersign_contract::{MAX_DURATION_SECONDS, NewRequest as Asked, Release, RequestStatus};
+use countersign_contract::{
+    MAC_HEADER, MAX_DURATION_SECONDS, NewRequest as Asked, Release, RequestStatus,
+};
 use countersign_core::ids::{base64url, from_base64url};
+use countersign_core::lock;
+use countersign_core::proof::{self, NONCE_BYTES};
+use countersign_core::release;
 use countersign_core::{
-    Action as _, CreateRefused, End, NewRequest, PublicKey, Request, RequestId, Requests as _,
-    State, StoreError, TransitionRefused,
+    Action as _, AuditEvent, CreateRefused, End, NewRequest, PublicKey, Request, RequestId,
+    Requests as _, SealedRelease, State, StoreError, TransitionRefused,
 };
 use http::{Method, Response, StatusCode};
-use http_body_util::Full;
+use http_body_util::{BodyExt as _, Full};
 use jiff::{SignedDuration, Timestamp};
+use secrecy::ExposeSecret as _;
 
 use crate::app::{App, Stores};
 use crate::config::Requester;
 use crate::guard::{self, Origin};
+use crate::nonces::Admission;
 use crate::problem::{self, Refusal};
 
 /// The longest purpose and session the server keeps, in characters.
@@ -36,14 +45,51 @@ pub(crate) async fn route<S: Stores>(
         );
         return problem::ORIGIN.json();
     }
-    let Some(requester) = guard::requester(request.headers(), config) else {
+    let Some(proved) = guard::proved(&request, config, &app.inner().key_ids, now) else {
         tracing::info!(
             code = problem::REQUESTER.code,
-            "refused a tool request without a known key"
+            "refused a tool request without a valid proof"
         );
         return problem::REQUESTER.json();
     };
-    let result = match (method, segments) {
+    let requester = proved.requester;
+    let key = requester.key.expose_secret().as_bytes();
+    let admission = lock::recovered(&app.inner().nonces).admit(
+        &requester.id,
+        proved.nonce,
+        proved.timestamp,
+        now,
+    );
+    let result = match admission {
+        Admission::Fresh => answer(app, requester, method, segments, &request, now).await,
+        Admission::Repeated => {
+            tracing::info!(
+                code = problem::REQUESTER.code,
+                "refused a replayed tool request"
+            );
+            Err(problem::REQUESTER)
+        }
+        Admission::Full => {
+            tracing::warn!(
+                code = problem::TOO_MANY_CALLS.code,
+                "refused a tool request while the requester's nonce memory is full"
+            );
+            Err(problem::TOO_MANY_CALLS)
+        }
+    };
+    signed(result.unwrap_or_else(Refusal::json), key, &proved.nonce).await
+}
+
+/// Answers a proved call.
+async fn answer<S: Stores>(
+    app: &App<S>,
+    requester: &Requester,
+    method: &Method,
+    segments: &[&str],
+    request: &http::Request<Bytes>,
+    now: Timestamp,
+) -> Result<Response<Full<Bytes>>, Refusal> {
+    match (method, segments) {
         (&Method::POST, ["api", "requests"]) => create(app, requester, request.body(), now).await,
         (&Method::GET, ["api", "requests", id]) => status(app, requester, id, now).await,
         (&Method::POST, ["api", "requests", id, "withdraw"]) => {
@@ -56,8 +102,31 @@ pub(crate) async fn route<S: Stores>(
             end(app, requester, id, End::Completed, now).await
         }
         _ => Err(problem::ROUTE),
-    };
-    result.unwrap_or_else(Refusal::json)
+    }
+}
+
+/// Adds the MAC of `response` under `key`, for the call with `nonce`.
+async fn signed(
+    response: Response<Full<Bytes>>,
+    key: &[u8],
+    nonce: &[u8; NONCE_BYTES],
+) -> Response<Full<Bytes>> {
+    let (mut parts, body) = response.into_parts();
+    let body = body
+        .collect()
+        .await
+        .map(http_body_util::Collected::to_bytes)
+        .unwrap_or_default();
+    let mac = proof::Answer {
+        nonce,
+        status: parts.status.as_u16(),
+        body: &body,
+    }
+    .sign(key);
+    if let Ok(mac) = http::HeaderValue::from_str(&base64url(&mac)) {
+        parts.headers.insert(MAC_HEADER, mac);
+    }
+    Response::from_parts(parts, Full::new(body))
 }
 
 fn json<T: serde::Serialize>(status: StatusCode, value: &T) -> Response<Full<Bytes>> {
@@ -91,12 +160,45 @@ pub(crate) fn refused(refused: TransitionRefused) -> Refusal {
             problem::CHALLENGE
         }
         TransitionRefused::NoRelease => problem::NO_RELEASE,
-        TransitionRefused::Store(_) | _ => problem::UNAVAILABLE,
+        TransitionRefused::Store(error) => unavailable(error),
+        _ => problem::UNAVAILABLE,
     }
 }
 
-fn unavailable(_: StoreError) -> Refusal {
-    problem::UNAVAILABLE
+/// Refusal of a store error: unknown when the store may have written.
+pub(crate) fn unavailable(error: StoreError) -> Refusal {
+    match error {
+        StoreError::Unknown => problem::UNKNOWN,
+        StoreError::Unavailable | _ => problem::UNAVAILABLE,
+    }
+}
+
+/// Whether `code` is a format character, which a page shows as nothing or
+/// uses to reorder the text around it.
+const fn is_hidden(code: u32) -> bool {
+    matches!(
+        code,
+        0x00AD
+            | 0x061C
+            | 0x180E
+            | 0x200B..=0x200F
+            | 0x202A..=0x202E
+            | 0x2060..=0x206F
+            | 0xFEFF
+            | 0xFFF9..=0xFFFB
+            | 0xE0000..=0xE007F
+    )
+}
+
+/// The refusal of a `field` that holds a format character, which names
+/// the first one.
+fn hidden_text(field: &str, text: &str) -> Result<(), Refusal> {
+    match text.chars().map(u32::from).find(|code| is_hidden(*code)) {
+        Some(code) => Err(problem::HIDDEN_TEXT.saying(format!(
+            "the {field} holds U+{code:04X}, a character that the page would not show; send it without that character"
+        ))),
+        None => Ok(()),
+    }
 }
 
 fn parse(
@@ -113,6 +215,8 @@ fn parse(
     if !text_ok(&asked.purpose) || !text_ok(&asked.session) {
         return Err(problem::INVALID);
     }
+    hidden_text("purpose", &asked.purpose)?;
+    hidden_text("session", &asked.session)?;
     if asked.duration_seconds == 0 || asked.duration_seconds > MAX_DURATION_SECONDS {
         return Err(problem::INVALID);
     }
@@ -122,6 +226,7 @@ fn parse(
     let public_key = from_base64url(&asked.public_key)
         .and_then(|bytes| PublicKey::from_slice(&bytes))
         .ok_or(problem::INVALID)?;
+    release::check_key(&public_key).map_err(|_| problem::INVALID)?;
     Ok(NewRequest {
         bytes: body.to_vec(),
         requester: requester.id.clone(),
@@ -148,8 +253,10 @@ async fn create<S: Stores>(
         .await
         .map_err(|refused| match refused {
             CreateRefused::SessionFull => problem::SESSION_FULL,
-            CreateRefused::ServerFull => problem::SERVER_FULL,
-            CreateRefused::Blocked { .. } => problem::BLOCKED,
+            CreateRefused::RequesterFull => problem::REQUESTER_FULL,
+            CreateRefused::Blocked { until } => problem::BLOCKED.saying(format!(
+                "the owner refused this credential for this requester; ask again from {until}"
+            )),
             CreateRefused::Store(_) | _ => problem::UNAVAILABLE,
         })?;
     tracing::info!(request = %created.id, state = created.state.name(), "stored a request");
@@ -213,7 +320,7 @@ async fn release<S: Stores>(
 ) -> Result<Response<Full<Bytes>>, Refusal> {
     let request = own(app, requester, id, now).await?;
     let sealed = match (request.state, &request.release) {
-        (State::Approved, Some(kept)) => kept.clone(),
+        (State::Approved, Some(kept)) => recorded(app, &request, kept.clone(), now).await?,
         (State::Approved, None) => {
             let made = app
                 .inner()
@@ -222,12 +329,7 @@ async fn release<S: Stores>(
                 .perform(&request)
                 .await
                 .map_err(|_| problem::UNAVAILABLE)?;
-            app.inner()
-                .stores
-                .requests()
-                .record_release(&request.id, made, now)
-                .await
-                .map_err(refused)?
+            recorded(app, &request, made, now).await?
         }
         (State::Pending, _) => return Err(problem::NO_RELEASE),
         (State::Denied | State::Expired | State::Withdrawn | State::Completed, _) => {
@@ -243,4 +345,56 @@ async fn release<S: Stores>(
             ciphertext: base64url(&sealed.ciphertext),
         },
     ))
+}
+
+/// How many release entries, first sends and resends, the request's audit
+/// holds.
+async fn sends<S: Stores>(app: &App<S>, request: &Request) -> Result<usize, Refusal> {
+    let audit = app
+        .inner()
+        .stores
+        .requests()
+        .audit(&request.id)
+        .await
+        .map_err(unavailable)?;
+    Ok(audit
+        .iter()
+        .filter(|entry| entry.event != AuditEvent::Moved)
+        .count())
+}
+
+/// Records that `release` is sent, which writes its audit entry, and
+/// returns the release the store keeps.
+///
+/// When the store cannot tell whether it wrote, the server reads again. It
+/// sends the kept release only when the request is still approved and its
+/// audit holds a new release entry, the one this send wrote. Otherwise it
+/// answers `countersign::store::unknown`, and the command reads again.
+async fn recorded<S: Stores>(
+    app: &App<S>,
+    request: &Request,
+    release: SealedRelease,
+    now: Timestamp,
+) -> Result<SealedRelease, Refusal> {
+    let requests = app.inner().stores.requests();
+    let before = sends(app, request).await?;
+    match requests.record_release(&request.id, release, now).await {
+        Ok(kept) => Ok(kept),
+        Err(TransitionRefused::Store(StoreError::Unknown)) => {
+            let read = requests
+                .get(&request.id, now)
+                .await
+                .ok()
+                .flatten()
+                .filter(|read| read.state == State::Approved)
+                .and_then(|read| read.release)
+                .ok_or(problem::UNKNOWN)?;
+            if sends(app, request).await? > before {
+                Ok(read)
+            } else {
+                Err(problem::UNKNOWN)
+            }
+        }
+        Err(other) => Err(refused(other)),
+    }
 }

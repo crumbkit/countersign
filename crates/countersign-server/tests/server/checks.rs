@@ -1,11 +1,11 @@
 //! The checks that run before every route: `Host`, `Origin`, the requester
 //! key, no CORS header, and the stable codes.
 
-use countersign_contract::REQUESTER_KEY_HEADER;
+use countersign_contract::{MAC_HEADER, NONCE_HEADER, REQUESTER_HEADER, TIMESTAMP_HEADER};
 use countersign_server::CODES;
 use http::Method;
 
-use super::harness::{MAC_KEY, ORIGIN, OTHER_KEY, Server, now};
+use super::harness::{MAC_KEY, ORIGIN, OTHER_KEY, Proof, Server, now};
 
 #[tokio::test]
 async fn a_request_for_another_host_is_refused() {
@@ -131,10 +131,16 @@ async fn each_tool_route_refuses_a_request_that_carries_an_origin() {
     ];
     for (method, path) in routes {
         for origin in [ORIGIN, "https://evil.example", "null"] {
+            let proof = Proof::of(&method, &path, MAC_KEY, "{}", now());
+            let nonce = countersign_core::ids::base64url(&proof.nonce);
+            let timestamp = proof.timestamp.to_string();
             let headers = [
                 ("host", "localhost:8471"),
                 ("origin", origin),
-                (REQUESTER_KEY_HEADER, MAC_KEY),
+                (REQUESTER_HEADER, proof.requester.as_str()),
+                (NONCE_HEADER, nonce.as_str()),
+                (TIMESTAMP_HEADER, timestamp.as_str()),
+                (MAC_HEADER, proof.mac.as_str()),
             ];
             let answer = server
                 .send(method.clone(), &path, &headers, "{}", now())
@@ -162,21 +168,52 @@ async fn each_tool_route_refuses_a_request_that_carries_an_origin() {
 #[tokio::test]
 async fn a_tool_route_without_a_known_key_is_refused() {
     let server = Server::new();
-    for key in [
-        None,
-        Some("wrong"),
-        Some("mac-requester-key-0123456789abcdeX"),
-    ] {
-        let mut headers = vec![("host", "localhost:8471")];
-        if let Some(key) = key {
-            headers.push((REQUESTER_KEY_HEADER, key));
-        }
+    let answer = server
+        .send(
+            Method::POST,
+            "/api/requests",
+            &[
+                ("host", "localhost:8471"),
+                ("countersign-requester-key", MAC_KEY),
+            ],
+            "{}",
+            now(),
+        )
+        .await;
+    assert_eq!(answer.status, 401, "the key itself is not a proof");
+    assert_eq!(answer.code(), "countersign::requesters::refused");
+    assert!(
+        answer.json()["detail"]
+            .as_str()
+            .unwrap()
+            .contains("older than the server"),
+        "{}",
+        answer.body
+    );
+    for key in ["wrong", "mac-requester-key-0123456789abcdeX"] {
         let answer = server
-            .send(Method::POST, "/api/requests", &headers, "{}", now())
+            .tool(Method::POST, "/api/requests", key, "{}", now())
             .await;
-        assert_eq!(answer.status, 401, "key {key:?}");
+        assert_eq!(answer.status, 401, "key {key}");
         assert_eq!(answer.code(), "countersign::requesters::refused");
+        assert!(!answer.signed, "no answer is signed for an unknown key");
     }
+    let mut proof = Proof::of(&Method::POST, "/api/requests", OTHER_KEY, "{}", now());
+    proof.requester = countersign_core::proof::key_id(MAC_KEY.as_bytes());
+    let answer = server
+        .proved(
+            Method::POST,
+            "/api/requests",
+            OTHER_KEY,
+            &proof,
+            "{}",
+            now(),
+        )
+        .await;
+    assert_eq!(
+        answer.status, 401,
+        "one requester's name with another's key"
+    );
 }
 
 #[tokio::test]
@@ -286,12 +323,13 @@ async fn a_requester_cannot_approve_or_enrol_a_passkey() {
         .await;
     assert_eq!(answer.status, 403);
     assert_eq!(answer.code(), "countersign::passkeys::not_verified");
-    // And a setup code to enrol: the one code was used above.
+    // And a setup code to enrol, which works only before the first
+    // passkey.
     let enrol = serde_json::json!({"code": MAC_KEY});
     let answer = server
         .browser(Method::POST, "/enrol/begin", &enrol.to_string(), now())
         .await;
-    assert_eq!(answer.code(), "countersign::setup_codes::refused");
+    assert_eq!(answer.code(), "countersign::passkeys::already_enrolled");
     let read = server
         .tool(
             Method::GET,
@@ -325,8 +363,8 @@ async fn a_setup_code_works_once_and_not_after_10_minutes() {
         .await;
     assert_eq!(
         answer.code(),
-        "countersign::setup_codes::refused",
-        "a replaced code is refused"
+        "countersign::passkeys::already_enrolled",
+        "no code works once a passkey is enrolled"
     );
 }
 
@@ -390,4 +428,113 @@ async fn a_request_that_is_not_valid_is_refused() {
             .await;
         assert_eq!(answer.code(), code, "{body}");
     }
+}
+
+#[tokio::test]
+async fn a_purpose_or_session_with_u202e_u2066_u200b_or_ufeff_is_refused() {
+    let server = Server::new();
+    let key =
+        countersign_core::ids::base64url(&countersign_core::ReleaseKey::generate().public_key().0);
+    for (hidden, named) in [
+        ('\u{202e}', "U+202E"),
+        ('\u{2066}', "U+2066"),
+        ('\u{200b}', "U+200B"),
+        ('\u{feff}', "U+FEFF"),
+        ('\u{00ad}', "U+00AD"),
+        ('\u{e0041}', "U+E0041"),
+    ] {
+        for field in ["purpose", "session"] {
+            let mut asked = serde_json::json!({
+                "credential": "COUNTERSIGN_DUMMY", "purpose": "Run the dummy test",
+                "session": "s1", "duration_seconds": 60, "public_key": key,
+            });
+            asked[field] = serde_json::Value::String(format!("Run the {hidden}dummy test"));
+            let answer = server
+                .tool(
+                    Method::POST,
+                    "/api/requests",
+                    MAC_KEY,
+                    &asked.to_string(),
+                    now(),
+                )
+                .await;
+            assert_eq!(answer.status, 400, "{named} in the {field}");
+            assert_eq!(
+                answer.code(),
+                "countersign::requests::hidden_text",
+                "{named} in the {field}"
+            );
+            assert!(
+                answer.json()["detail"].as_str().unwrap().contains(named),
+                "the sentence names {named}: {}",
+                answer.body
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_request_with_an_all_zero_or_low_order_public_key_is_refused() {
+    let server = Server::new();
+    let mut low_order = [0_u8; 32];
+    low_order[0] = 1;
+    for public_key in [[0_u8; 32], low_order] {
+        let body = serde_json::json!({
+            "credential": "COUNTERSIGN_DUMMY", "purpose": "Run the dummy test",
+            "session": "s1", "duration_seconds": 60,
+            "public_key": countersign_core::ids::base64url(&public_key),
+        })
+        .to_string();
+        let answer = server
+            .tool(Method::POST, "/api/requests", MAC_KEY, &body, now())
+            .await;
+        assert_eq!(answer.status, 400, "{public_key:?}: {}", answer.body);
+        assert_eq!(answer.code(), "countersign::requests::invalid");
+    }
+}
+
+#[tokio::test]
+async fn the_enrolment_routes_refuse_a_setup_code_while_a_passkey_is_enrolled() {
+    let server = Server::new();
+    let _authenticator = server.enrol(now()).await;
+    assert!(
+        server.app.issue_setup_code(now()).await.is_err(),
+        "no new setup code is issued"
+    );
+    let answer = server
+        .browser(
+            Method::POST,
+            "/enrol/begin",
+            r#"{"code":"ANY-CODE"}"#,
+            now(),
+        )
+        .await;
+    assert_eq!(answer.status, 409, "{}", answer.body);
+    assert_eq!(answer.code(), "countersign::passkeys::already_enrolled");
+}
+
+#[test]
+fn a_configuration_in_which_two_requesters_share_a_key_is_refused() {
+    use countersign_core::memory::{DummyCredential, MemoryPasskeys, MemoryRequests};
+    use countersign_core::{Limits, RequesterId};
+    use countersign_server::{App, Backend, Config, Requester};
+    let requester = |id: &str| Requester {
+        id: RequesterId(id.to_owned()),
+        label: id.to_owned(),
+        key: secrecy::SecretString::from(MAC_KEY),
+    };
+    let config = Config {
+        port: 8471,
+        requesters: vec![requester("mac"), requester("other")],
+        time_zone: jiff::tz::TimeZone::UTC,
+        limits: Limits::SLICE_1,
+    };
+    let backend = Backend {
+        requests: MemoryRequests::new(Limits::SLICE_1),
+        passkeys: MemoryPasskeys::new(),
+        verifier: countersign_passkey::PasskeyVerifier::for_localhost(8471).unwrap(),
+        action: DummyCredential::new().unwrap(),
+        credentials: vec![DummyCredential::NAME.to_owned()],
+    };
+    assert!(App::new(config, backend).is_err());
 }

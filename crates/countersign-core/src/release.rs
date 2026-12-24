@@ -80,6 +80,27 @@ pub fn seal(
     })
 }
 
+/// Checks that `public_key` can receive a release, by encrypting an empty
+/// value to it. A key that HPKE refuses, such as 32 zero bytes or a point
+/// of low order, fails.
+///
+/// # Errors
+///
+/// [`ReleaseError::PublicKey`] when no release can be encrypted to the key.
+pub fn check_key(public_key: &PublicKey) -> Result<(), ReleaseError> {
+    let key = <X25519HkdfSha256 as hpke::Kem>::PublicKey::from_bytes(&public_key.0)
+        .map_err(|_| ReleaseError::PublicKey)?;
+    hpke::single_shot_seal::<ChaCha20Poly1305, HkdfSha256, X25519HkdfSha256>(
+        &OpModeS::Base,
+        &key,
+        INFO,
+        &[],
+        b"countersign/key-check",
+    )
+    .map(|_| ())
+    .map_err(|_| ReleaseError::PublicKey)
+}
+
 /// The private key of one request, which only the countersign command that
 /// made the request holds, in memory. Its Debug prints a placeholder.
 pub struct ReleaseKey {

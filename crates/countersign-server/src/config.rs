@@ -5,14 +5,16 @@ use countersign_core::{Limits, RequesterId};
 use jiff::tz::TimeZone;
 use secrecy::SecretString;
 
-/// An enrolled requester: a program that may ask, with the key it sends.
+/// An enrolled requester: a program that may ask, with the key that signs
+/// its calls.
 #[derive(Debug)]
 pub struct Requester {
     /// The requester's ID.
     pub id: RequesterId,
     /// Where the requester runs, as the page shows it: "An agent on `label`".
     pub label: String,
-    /// The key it sends in the requester-key header.
+    /// The key that signs its calls and the server's answers to them. It
+    /// never travels: a call names it by `countersign_core::proof::key_id`.
     pub key: SecretString,
 }
 

@@ -2,9 +2,13 @@
 //! helpers that send requests to it.
 
 use bytes::Bytes;
-use countersign_contract::{NewRequest, REQUESTER_KEY_HEADER, Release, RequestStatus};
-use countersign_core::ids::{base64url, from_base64url};
+use countersign_contract::{
+    MAC_HEADER, NONCE_HEADER, NewRequest, REQUESTER_HEADER, Release, RequestStatus,
+    TIMESTAMP_HEADER,
+};
+use countersign_core::ids::{base64url, from_base64url, random};
 use countersign_core::memory::{DummyCredential, MemoryPasskeys, MemoryRequests};
+use countersign_core::proof;
 use countersign_core::testing::{Faulty, start};
 use countersign_core::{Limits, ReleaseKey, RequestId, RequesterId, SealedRelease};
 use countersign_passkey::PasskeyVerifier;
@@ -37,6 +41,53 @@ pub(crate) struct Answer {
     pub(crate) status: u16,
     pub(crate) headers: http::HeaderMap,
     pub(crate) body: String,
+    /// Whether the answer carries the MAC of a tool call's key and nonce.
+    pub(crate) signed: bool,
+}
+
+/// What a signed tool call carries, which a test may change before it is
+/// sent.
+#[derive(Clone)]
+pub(crate) struct Proof {
+    pub(crate) requester: String,
+    pub(crate) nonce: [u8; proof::NONCE_BYTES],
+    pub(crate) timestamp: i64,
+    pub(crate) mac: String,
+}
+
+impl Proof {
+    /// The proof of a call under `key` at `now`, with a fresh nonce.
+    pub(crate) fn of(method: &Method, path: &str, key: &str, body: &str, now: Timestamp) -> Self {
+        Self::with_nonce(method, path, key, body, now, random().unwrap())
+    }
+
+    /// The proof of a call under `key` at `now` with `nonce`.
+    pub(crate) fn with_nonce(
+        method: &Method,
+        path: &str,
+        key: &str,
+        body: &str,
+        now: Timestamp,
+        nonce: [u8; proof::NONCE_BYTES],
+    ) -> Self {
+        let requester = proof::key_id(key.as_bytes());
+        let timestamp = now.as_second();
+        let mac = proof::Call {
+            requester: &requester,
+            method: method.as_str(),
+            path,
+            nonce: &nonce,
+            timestamp,
+            body: body.as_bytes(),
+        }
+        .sign(key.as_bytes());
+        Self {
+            requester,
+            nonce,
+            timestamp,
+            mac: base64url(&mac),
+        }
+    }
 }
 
 impl Answer {
@@ -85,7 +136,7 @@ impl Server {
             credentials: vec![DummyCredential::NAME.to_owned()],
         };
         Self {
-            app: App::new(config(port), backend),
+            app: App::new(config(port), backend).unwrap(),
             value,
         }
     }
@@ -125,7 +176,7 @@ impl Server {
         .await
     }
 
-    /// A tool request with `key`, without an `Origin`.
+    /// A tool request signed with `key`, without an `Origin`.
     pub(crate) async fn tool(
         &self,
         method: Method,
@@ -134,14 +185,52 @@ impl Server {
         body: &str,
         now: Timestamp,
     ) -> Answer {
-        self.send(
-            method,
-            path,
-            &[("host", "localhost:8471"), (REQUESTER_KEY_HEADER, key)],
-            body,
-            now,
-        )
-        .await
+        let proof = Proof::of(&method, path, key, body, now);
+        self.proved(method, path, key, &proof, body, now).await
+    }
+
+    /// A tool request that carries `proof`, without an `Origin`. The answer
+    /// is checked for the MAC of `key` and the proof's nonce.
+    pub(crate) async fn proved(
+        &self,
+        method: Method,
+        path: &str,
+        key: &str,
+        proof: &Proof,
+        body: &str,
+        now: Timestamp,
+    ) -> Answer {
+        let nonce = base64url(&proof.nonce);
+        let timestamp = proof.timestamp.to_string();
+        let mut answer = self
+            .send(
+                method,
+                path,
+                &[
+                    ("host", "localhost:8471"),
+                    (REQUESTER_HEADER, &proof.requester),
+                    (NONCE_HEADER, &nonce),
+                    (TIMESTAMP_HEADER, &timestamp),
+                    (MAC_HEADER, &proof.mac),
+                ],
+                body,
+                now,
+            )
+            .await;
+        let mac = answer
+            .headers
+            .get(MAC_HEADER)
+            .and_then(|mac| mac.to_str().ok())
+            .and_then(from_base64url);
+        answer.signed = mac.is_some_and(|mac| {
+            proof::Answer {
+                nonce: &proof.nonce,
+                status: answer.status,
+                body: answer.body.as_bytes(),
+            }
+            .verify(key.as_bytes(), &mac)
+        });
+        answer
     }
 
     /// Creates a request from the Mac in `session`, and returns its status
@@ -262,6 +351,7 @@ pub(crate) async fn read(response: Response<Full<Bytes>>) -> Answer {
         status: parts.status.as_u16(),
         headers: parts.headers,
         body: String::from_utf8_lossy(&body).into_owned(),
+        signed: false,
     }
 }
 

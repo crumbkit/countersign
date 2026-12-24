@@ -1,16 +1,22 @@
 //! [`App`]: the routes, behind the `Host` check, and the headers every
 //! answer carries.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
-use countersign_core::{Action, Passkeys, RandomError, Requests, SetupCode, Verifier};
+use countersign_core::{
+    Action, EnrolRefused, Passkeys, RandomError, Requests, SetupCode, Verifier,
+};
 use http::header::{HeaderName, HeaderValue};
 use http::{Method, Response};
 use http_body_util::Full;
 use jiff::Timestamp;
 
+use countersign_core::proof::key_id;
+use secrecy::ExposeSecret as _;
+
 use crate::config::Config;
+use crate::nonces::Nonces;
 use crate::problem;
 use crate::{browser, guard, tool};
 
@@ -76,6 +82,22 @@ where
     }
 }
 
+/// Why [`App::issue_setup_code`] made no setup code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum SetupCodeRefused {
+    /// The operating system gave no random bytes.
+    #[error(transparent)]
+    Random(#[from] RandomError),
+    /// A passkey is already enrolled, so no setup code works until the
+    /// server restarts.
+    #[error("a passkey is already enrolled")]
+    AlreadyEnrolled,
+    /// The store could not keep the code.
+    #[error("the store could not keep the setup code")]
+    Store,
+}
+
 /// The server's routes and state. Cloning it is cheap.
 #[derive(Debug)]
 pub struct App<S> {
@@ -95,6 +117,58 @@ pub(crate) struct Inner<S> {
     pub(crate) config: Config,
     pub(crate) stores: S,
     pub(crate) credentials: Vec<String>,
+    /// The name of each requester's key, from `proof::key_id`, in the order
+    /// of `config.requesters`, worked out once when the app is built.
+    pub(crate) key_ids: Vec<String>,
+    /// The nonces of each requester's recent proved tool calls.
+    pub(crate) nonces: Mutex<Nonces>,
+}
+
+/// Why [`App::new`] refused a configuration.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum ConfigRefused {
+    /// Two requesters have the same key, so a call could not tell them
+    /// apart.
+    #[error("two requesters, {first} and {second}, have the same key")]
+    SharedKey {
+        /// The first requester's ID.
+        first: String,
+        /// The second requester's ID.
+        second: String,
+    },
+    /// Two requesters have the same ID.
+    #[error("two requesters have the ID {id}")]
+    SharedId {
+        /// The ID.
+        id: String,
+    },
+}
+
+/// The name of each requester's key, or the refusal of a configuration
+/// whose requesters share a key or an ID.
+fn key_ids(config: &Config) -> Result<Vec<String>, ConfigRefused> {
+    let mut ids: Vec<String> = Vec::with_capacity(config.requesters.len());
+    for requester in &config.requesters {
+        let id = key_id(requester.key.expose_secret().as_bytes());
+        // Zipping with the names kept so far pairs each earlier requester
+        // with its key's name.
+        for (earlier, kept) in config.requesters.iter().zip(&ids) {
+            if *kept == id {
+                return Err(ConfigRefused::SharedKey {
+                    first: earlier.id.0.clone(),
+                    second: requester.id.0.clone(),
+                });
+            }
+            if earlier.id == requester.id {
+                return Err(ConfigRefused::SharedId {
+                    id: requester.id.0.clone(),
+                });
+            }
+        }
+        ids.push(id);
+    }
+    Ok(ids)
 }
 
 impl<R, P, V, A> App<Backend<R, P, V, A>>
@@ -105,16 +179,22 @@ where
     A: Action + 'static,
 {
     /// Builds the app from its configuration and its backend.
-    #[must_use]
-    pub fn new(config: Config, backend: Backend<R, P, V, A>) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigRefused`] when two requesters share a key or an ID.
+    pub fn new(config: Config, backend: Backend<R, P, V, A>) -> Result<Self, ConfigRefused> {
         let credentials = backend.credentials.clone();
-        Self {
+        let key_ids = key_ids(&config)?;
+        Ok(Self {
             inner: Arc::new(Inner {
                 config,
                 stores: backend,
                 credentials,
+                key_ids,
+                nonces: Mutex::new(Nonces::default()),
             }),
-        }
+        })
     }
 }
 
@@ -154,14 +234,16 @@ impl<S: Stores> App<S> {
     }
 
     /// Makes a new setup code, valid for 10 minutes from `now`, in place of
-    /// any earlier one, and returns it for the embedder to show once.
+    /// any earlier one, and returns it for the embedder to show once. A
+    /// setup code works only while no passkey is enrolled.
     ///
     /// # Errors
     ///
-    /// [`RandomError`] when the operating system gives no random bytes.
-    /// A store failure is reported the same way, because the code is then
-    /// unusable.
-    pub async fn issue_setup_code(&self, now: Timestamp) -> Result<SetupCode, RandomError> {
+    /// [`SetupCodeRefused::AlreadyEnrolled`] while a passkey is enrolled,
+    /// [`SetupCodeRefused::Random`] when the operating system gives no
+    /// random bytes, and [`SetupCodeRefused::Store`] when the store cannot
+    /// keep the code.
+    pub async fn issue_setup_code(&self, now: Timestamp) -> Result<SetupCode, SetupCodeRefused> {
         let code = SetupCode::new()?;
         let expires = now
             .saturating_add(self.inner.config.limits.setup_code_life)
@@ -171,7 +253,12 @@ impl<S: Stores> App<S> {
             .passkeys()
             .set_setup_code(code.digest(), expires)
             .await
-            .map_err(|_| RandomError)?;
+            .map_err(|refused| match refused {
+                EnrolRefused::AlreadyEnrolled => SetupCodeRefused::AlreadyEnrolled,
+                EnrolRefused::Store(_) | EnrolRefused::SetupCode | EnrolRefused::Check | _ => {
+                    SetupCodeRefused::Store
+                }
+            })?;
         Ok(code)
     }
 

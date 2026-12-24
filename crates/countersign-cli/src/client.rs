@@ -1,11 +1,19 @@
 //! The HTTP client of the countersign command: the one module that talks
-//! to the server. It calls only `http://localhost:<port>`, sends the
-//! requester key in its header on every call and never sends an `Origin`.
+//! to the server. It calls only `http://localhost:<port>` and never sends
+//! an `Origin`. It never sends the requester key: each call carries the
+//! key's name, a fresh nonce, the time and the call's MAC under the key,
+//! and each answer must carry the answer's MAC under the same key, or the
+//! command reads nothing from it.
 
 use std::time::Duration;
 
-use countersign_contract::{NewRequest, Problem, REQUESTER_KEY_HEADER, Release, RequestStatus};
-use reqwest::header::HeaderValue;
+use countersign_contract::{
+    MAC_HEADER, NONCE_HEADER, NewRequest, Problem, REQUESTER_HEADER, Release, RequestStatus,
+    TIMESTAMP_HEADER,
+};
+use countersign_core::clock;
+use countersign_core::ids::{base64url, from_base64url, random};
+use countersign_core::proof::{self, NONCE_BYTES};
 use reqwest::{Method, StatusCode};
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::de::DeserializeOwned;
@@ -24,18 +32,14 @@ pub(crate) struct Client {
     http: reqwest::Client,
     base: String,
     port: u16,
-    key: HeaderValue,
+    key: SecretString,
+    requester: String,
 }
 
 impl Client {
-    /// A client of the server on `localhost:port` that sends `key`.
+    /// A client of the server on `localhost:port` that signs with `key`.
     pub(crate) fn new(port: u16, key: &SecretString) -> Result<Self, CommandError> {
-        let mut key =
-            HeaderValue::from_str(key.expose_secret()).map_err(|_| CommandError::Unexpected {
-                reason: "the requester key file holds a character that no header can carry"
-                    .to_owned(),
-            })?;
-        key.set_sensitive(true);
+        let requester = proof::key_id(key.expose_secret().as_bytes());
         let http = reqwest::Client::builder()
             .no_proxy()
             .timeout(CALL_TIMEOUT)
@@ -47,8 +51,14 @@ impl Client {
             http,
             base: format!("http://localhost:{port}"),
             port,
-            key,
+            key: key.clone(),
+            requester,
         })
+    }
+
+    /// The port of the server.
+    pub(crate) const fn port(&self) -> u16 {
+        self.port
     }
 
     /// Sends a new request.
@@ -106,21 +116,43 @@ impl Client {
         path: &str,
         body: Option<Vec<u8>>,
     ) -> Result<T, CommandError> {
+        let port = self.port;
+        let nonce: [u8; NONCE_BYTES] = random().map_err(|_| CommandError::Unexpected {
+            reason: "the operating system gave no random bytes".to_owned(),
+        })?;
+        let timestamp = clock::now().as_second();
+        let key = self.key.expose_secret().as_bytes();
+        let mac = proof::Call {
+            requester: &self.requester,
+            method: method.as_str(),
+            path,
+            nonce: &nonce,
+            timestamp,
+            body: body.as_deref().unwrap_or_default(),
+        }
+        .sign(key);
         let mut call = self
             .http
             .request(method, format!("{}{path}", self.base))
-            .header(REQUESTER_KEY_HEADER, self.key.clone());
+            .header(REQUESTER_HEADER, &self.requester)
+            .header(NONCE_HEADER, base64url(&nonce))
+            .header(TIMESTAMP_HEADER, timestamp.to_string())
+            .header(MAC_HEADER, base64url(&mac));
         if let Some(body) = body {
             call = call
                 .header(reqwest::header::CONTENT_TYPE, "application/json")
                 .body(body);
         }
-        let port = self.port;
         let answer = call
             .send()
             .await
             .map_err(|error| CommandError::Unreachable { port, error })?;
         let status = answer.status();
+        let presented = answer
+            .headers()
+            .get(MAC_HEADER)
+            .and_then(|mac| mac.to_str().ok())
+            .and_then(from_base64url);
         let bytes = answer
             .bytes()
             .await
@@ -129,6 +161,14 @@ impl Client {
             return Err(CommandError::Unexpected {
                 reason: format!("the answer holds {} bytes", bytes.len()),
             });
+        }
+        let answer = proof::Answer {
+            nonce: &nonce,
+            status: status.as_u16(),
+            body: &bytes,
+        };
+        if !presented.is_some_and(|mac| answer.verify(key, &mac)) {
+            return Err(CommandError::Unproven { port });
         }
         read(status, &bytes)
     }
