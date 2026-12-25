@@ -34,6 +34,38 @@ function show(element, text) {
   status.hidden = false;
 }
 
+// The code of a refusal and the time now, as screens 6 and 6b show them.
+function when(code) {
+  const now = new Date();
+  const pad = (number) => String(number).padStart(2, "0");
+  return `${code.replace(/^countersign::/, "")} · ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+}
+
+// The element of `elements` whose `data-<key>` names `code`, or else the
+// one that names "any".
+function pick(elements, key, code) {
+  const list = [...elements];
+  return list.find((element) => element.dataset[key] === code) || list.find((element) => element.dataset[key] === "any");
+}
+
+// Shows the screen that the page holds in a template for a refused
+// approval's code in place of the screen on show. The address stays the
+// same, so no link can open this screen.
+function refused(code) {
+  const template = pick(document.querySelectorAll("template[data-for]"), "for", code);
+  const screen = template.content.cloneNode(true);
+  const reasons = screen.querySelectorAll("[data-reason]");
+  const reason = pick(reasons, "reason", code);
+  for (const other of reasons) if (other !== reason) other.remove();
+  if (reason) reason.hidden = false;
+  for (const element of screen.querySelectorAll("[data-when]")) element.textContent = when(code);
+  const body = document.querySelector(".body");
+  for (const child of [...body.children]) if (child.tagName !== "TEMPLATE") child.remove();
+  body.prepend(screen);
+  wire(body);
+  window.scrollTo(0, 0);
+}
+
 async function approve(button) {
   const id = button.dataset.approve;
   button.disabled = true;
@@ -62,7 +94,7 @@ async function approve(button) {
     location.assign(`/r/${id}`);
   } catch (error) {
     if (error.code) {
-      location.assign(`/r/${id}?failed=${encodeURIComponent(error.code)}`);
+      refused(error.code);
     } else {
       show(button, "The passkey prompt was closed. Nothing was approved.");
       button.disabled = false;
@@ -104,10 +136,19 @@ async function enrol(form) {
   }
 }
 
-document.addEventListener("DOMContentLoaded", () => {
-  for (const button of document.querySelectorAll("[data-approve]")) {
+// Connects the buttons in `root`. The content of a template is not in
+// `root` until a screen is shown from it.
+function wire(root) {
+  for (const button of root.querySelectorAll("[data-approve]")) {
     button.addEventListener("click", () => approve(button));
   }
+  for (const button of root.querySelectorAll("[data-reload]")) {
+    button.addEventListener("click", () => location.reload());
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  wire(document);
   for (const form of document.querySelectorAll("[data-enrol]")) {
     form.addEventListener("submit", (event) => {
       event.preventDefault();

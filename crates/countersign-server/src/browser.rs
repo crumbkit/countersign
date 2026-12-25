@@ -49,7 +49,7 @@ pub(crate) async fn route<S: Stores>(
         (&Method::GET, ["enrol"]) => Ok(page::html(StatusCode::OK, &page::enrol())),
         (&Method::POST, ["enrol", "begin"]) => enrol_begin(app, body, now).await,
         (&Method::POST, ["enrol", "finish"]) => enrol_finish(app, body, now).await,
-        (&Method::GET, ["r", id]) => show(app, id, request.uri().query(), now).await,
+        (&Method::GET, ["r", id]) => show(app, id, now).await,
         (&Method::POST, ["r", id, "approve", "begin"]) => approve_begin(app, id, now).await,
         (&Method::POST, ["r", id, "approve", "finish"]) => approve_finish(app, id, body, now).await,
         (&Method::POST, ["r", id, "refuse"]) => refuse(app, id, now).await,
@@ -104,7 +104,6 @@ async fn request_of<S: Stores>(
 async fn show<S: Stores>(
     app: &App<S>,
     id: &str,
-    query: Option<&str>,
     now: Timestamp,
 ) -> Result<Response<Full<Bytes>>, Refusal> {
     let request = match request_of(app, id, now).await {
@@ -114,18 +113,10 @@ async fn show<S: Stores>(
         }
         Err(refusal) => return Err(refusal),
     };
-    // A failed approval returns the page with the code of its refusal.
-    // Only a declared code is shown, so the page never repeats other text
-    // from the address.
-    let failed = query
-        .and_then(|query| query.strip_prefix("failed="))
-        .map(|code| code.replace("%3A", ":").replace("%3a", ":"))
-        .and_then(|code| problem::CODES.iter().find(|known| **known == code))
-        .copied();
     let context = page::Context::new(&app.inner().config, now);
     Ok(page::html(
         StatusCode::OK,
-        &page::request(&context, &request, failed),
+        &page::request(&context, &request),
     ))
 }
 

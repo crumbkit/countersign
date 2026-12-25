@@ -1,5 +1,6 @@
 //! The approval page: mockup screens 1 (pending), 3 (approved), 4
-//! (refused), 5 (expired) and 6 (error), and the enrolment page.
+//! (refused), 5 (expired), 6 (not recorded) and 6b (not known yet), and
+//! the enrolment page.
 //!
 //! Each screen shows names, the purpose and times, and never a value. Every
 //! piece of text that a requester wrote is escaped. Screen 3 has no "End
@@ -71,12 +72,26 @@ pub(crate) struct Secrets {
 
 impl Secrets {
     /// The words for `count` secrets.
-    pub(crate) fn of(_count: usize) -> Self {
-        Self {
-            counted: String::new(),
-            the: "",
-            these: "",
+    pub(crate) fn of(count: usize) -> Self {
+        if count == 1 {
+            Self {
+                counted: "1 secret".to_owned(),
+                the: "the secret",
+                these: "this secret",
+            }
+        } else {
+            Self {
+                counted: format!("{count} secrets"),
+                the: "the secrets",
+                these: "these secrets",
+            }
         }
+    }
+
+    /// The words for the secrets that `request` asks for. A request names
+    /// one credential.
+    fn asked(_request: &Request) -> Self {
+        Self::of(1)
     }
 }
 
@@ -145,51 +160,52 @@ fn duration_words(request: &Request) -> String {
 fn decide(context: &Context<'_>, request: &Request, approve: &str) -> String {
     let block = context.config.limits.refusal_block.as_mins();
     format!(
-        "<div class=\"end\">\n<button class=\"btn\" type=\"button\" data-approve=\"{id}\">{approve}</button>\n<form method=\"post\" action=\"/r/{id}/refuse\"><button class=\"ghost\" type=\"submit\">Refuse</button></form>\n<p class=\"fine\" data-status hidden></p>\n<p class=\"fine\">Refusing releases nothing. The agent cannot ask for this secret again for {block} minutes.</p>\n</div>\n",
+        "<div class=\"end\">\n<button class=\"btn\" type=\"button\" data-approve=\"{id}\">{approve}</button>\n<form method=\"post\" action=\"/r/{id}/refuse\"><button class=\"ghost\" type=\"submit\">Refuse</button></form>\n<p class=\"fine\" data-status hidden></p>\n<p class=\"fine\">Refusing releases nothing. No agent on {label} can ask for {these} again for {block} minutes.</p>\n</div>\n",
         id = request.id,
+        label = escape(&context.label(request)),
+        these = Secrets::asked(request).these,
     )
 }
 
-/// Screen 1: a pending request.
-fn pending(context: &Context<'_>, request: &Request) -> String {
+/// What screens 1, 6 and 6b show of a pending request: the heading, the
+/// purpose, who asked, the claimed session, the secrets and the duration.
+fn asked(context: &Context<'_>, request: &Request) -> String {
     let label = escape(&context.label(request));
-    let mut body = format!(
-        "<h3>Unlock 1 secret for an agent on {label}?</h3>\n<div class=\"box claim\"><div class=\"head\"><span class=\"lab\">Why, in the agent's words</span><span class=\"tag claimed\">Claimed, not proven</span></div>\n<p>{purpose}</p></div>\n<dl class=\"facts\">\n<div><dt>Asked by</dt><dd>An agent on {label} <span class=\"tag proven\">Proven</span></dd></div>\n<div><dt>Secrets</dt>{names}</div>\n<div><dt>For how long</dt><dd>Up to {duration}, or until the agent says it has finished</dd></div>\n</dl>\n<p class=\"sub\">The page shows each secret's name only. The agent receives the value, encrypted so that only it can read it.</p>\n",
+    format!(
+        "<h3>Unlock {counted} for an agent on {label}?</h3>\n<div class=\"box claim\"><div class=\"head\"><span class=\"lab\">Why, in the agent's words</span><span class=\"tag claimed\">Claimed, not proven</span></div>\n<p>{purpose}</p></div>\n<dl class=\"facts\">\n<div><dt>Asked by</dt><dd>An agent on {label} <span class=\"tag proven\">Proven</span></dd></div>\n<div><dt>Session, in the agent's words</dt><dd><span class=\"m\">{session}</span> <span class=\"tag claimed\">Claimed</span></dd></div>\n<div><dt>Secrets</dt>{names}</div>\n<div><dt>For how long</dt><dd>Up to {duration}, or until the agent says it has finished</dd></div>\n</dl>\n",
+        counted = Secrets::asked(request).counted,
         purpose = escape(&request.asked.purpose),
+        session = escape(&request.asked.session),
         names = names(request),
         duration = duration_words(request),
-    );
-    body.push_str(&decide(context, request, "Approve with Touch ID"));
-    body
+    )
 }
 
-/// Screen 6: an approval that the server refused, while the request still
-/// waits.
-fn failed(context: &Context<'_>, request: &Request, code: &str) -> String {
-    let label = escape(&context.label(request));
-    let reason = if code == problem::UNAVAILABLE.code {
-        "The server could not save your approval, so it refused it to be safe. The request is still waiting."
-    } else {
-        "The passkey check did not pass, so the server refused your approval. The request is still waiting."
-    };
-    let mut body = format!(
-        "<h3>Your approval was not recorded</h3>\n<div class=\"banner bad\"><b>Nothing was released.</b><span>{reason}</span></div>\n<dl class=\"facts\">\n<div><dt>Asked by</dt><dd>An agent on {label}</dd></div>\n<div><dt>Secrets</dt>{names}</div>\n<div><dt>Error</dt><dd class=\"m\">{code} · {time}</dd></div>\n</dl>\n",
-        names = names(request),
-        code = escape(code.trim_start_matches("countersign::")),
-        time = context.clock(context.now),
-    );
-    body.push_str(&decide(context, request, "Try again with Touch ID"));
-    body
+/// Screen 1: a pending request. It carries screens 6 and 6b as templates,
+/// which the page's script shows in place of screen 1 when the server
+/// refuses an approval: 6b for a refusal whose code says the server cannot
+/// tell whether the approval was saved, 6 for any other refusal. The
+/// script fills in the code and the time.
+fn pending(context: &Context<'_>, request: &Request) -> String {
+    let asked = asked(context, request);
+    format!(
+        "{asked}<p class=\"sub\">The page shows each secret's name only. The agent receives the value, encrypted so that only it can read it.</p>\n{decide}<template data-for=\"any\">\n<div class=\"banner bad\"><b>Your approval was not recorded. Nothing was released.</b><span data-reason=\"{unavailable}\" hidden>The server could not save your approval, so it refused it to be safe. The request is still waiting.</span><span data-reason=\"any\" hidden>The passkey check did not pass, so the server refused your approval. The request is still waiting.</span><span class=\"m\" data-when></span></div>\n{asked}{again}</template>\n<template data-for=\"{unknown}\">\n<div class=\"banner warn\"><b>Whether your approval was recorded is not known yet.</b><span>The server reported an error while saving your approval, but the save may have worked. Reload this page to see the answer.</span><span class=\"m\" data-when></span></div>\n{asked}<div class=\"end\">\n<button class=\"btn\" type=\"button\" data-reload>Reload</button>\n</div>\n</template>\n",
+        decide = decide(context, request, "Approve with Touch ID"),
+        again = decide(context, request, "Try again with Touch ID"),
+        unavailable = problem::UNAVAILABLE.code,
+        unknown = problem::UNKNOWN.code,
+    )
 }
 
 /// Screen 3: an approved request, and one whose release the agent
 /// acknowledged or whose access ended.
 fn approved(context: &Context<'_>, request: &Request) -> String {
     let label = escape(&context.label(request));
+    let the = Secrets::asked(request).the;
     let has = if request.release.is_some() || request.state == State::Completed {
-        format!("The agent on {label} has the secret.")
+        format!("The agent on {label} has {the}.")
     } else {
-        format!("The agent on {label} can now fetch the secret.")
+        format!("The agent on {label} can now fetch {the}.")
     };
     let when = request
         .decided
@@ -206,7 +222,7 @@ fn approved(context: &Context<'_>, request: &Request) -> String {
         format!("{ends}, or earlier when the agent says it has finished")
     };
     format!(
-        "<h3>Approved</h3>\n<div class=\"banner ok\"><b>{has}</b><span>You approved at {when} with {passkey}.</span></div>\n<dl class=\"facts\">\n<div><dt>Secrets</dt>{names}</div>\n<div><dt>Why, in the agent's words</dt><dd>{purpose}</dd></div>\n<div><dt>Access ends</dt><dd>{access}</dd></div>\n</dl>\n<p class=\"sub\">You can close this page. Each use of the secret is recorded in the log.</p>\n",
+        "<h3>Approved</h3>\n<div class=\"banner ok\"><b>{has}</b><span>You approved at {when} with {passkey}.</span></div>\n<dl class=\"facts\">\n<div><dt>Secrets</dt>{names}</div>\n<div><dt>Why, in the agent's words</dt><dd>{purpose}</dd></div>\n<div><dt>Access ends</dt><dd>{access}</dd></div>\n</dl>\n<p class=\"sub\">You can close this page. The log records each time the server sends {the} to the agent.</p>\n",
         names = names(request),
         purpose = escape(&request.asked.purpose),
     )
@@ -259,26 +275,21 @@ fn ended(context: &Context<'_>, request: &Request) -> String {
     )
 }
 
-/// The approval page of `request` at the context's time, or screen 6 when
-/// `failed` names the code of an approval the server refused.
-pub(crate) fn request(
-    context: &Context<'_>,
-    request: &Request,
-    failed_code: Option<&str>,
-) -> String {
-    let expires = format!("Expires in {} min", context.minutes_until(request.expires));
-    let (state, body) = match (request.state, failed_code) {
-        (State::Pending, Some(code)) => (expires, failed(context, request, code)),
-        (State::Pending, None) => (expires, pending(context, request)),
-        (State::Approved | State::Completed, _) => {
-            ("Approved".to_owned(), approved(context, request))
-        }
-        (State::Expired, _) if request.decided.is_some() => {
+/// The approval page of `request` at the context's time. The page depends
+/// on the request alone, never on the address it was opened at.
+pub(crate) fn request(context: &Context<'_>, request: &Request) -> String {
+    let (state, body) = match request.state {
+        State::Pending => (
+            format!("Expires in {} min", context.minutes_until(request.expires)),
+            pending(context, request),
+        ),
+        State::Approved | State::Completed => ("Approved".to_owned(), approved(context, request)),
+        State::Expired if request.decided.is_some() => {
             ("Access ended".to_owned(), approved(context, request))
         }
-        (State::Denied, _) => ("Refused".to_owned(), refused(context, request)),
-        (State::Withdrawn, _) => ("Withdrawn".to_owned(), ended(context, request)),
-        (State::Expired, _) => ("Expired".to_owned(), ended(context, request)),
+        State::Denied => ("Refused".to_owned(), refused(context, request)),
+        State::Withdrawn => ("Withdrawn".to_owned(), ended(context, request)),
+        State::Expired => ("Expired".to_owned(), ended(context, request)),
     };
     document("Approval request", "Approval request", &state, &body)
 }
