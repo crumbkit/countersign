@@ -58,6 +58,28 @@ impl<'a> Context<'a> {
     }
 }
 
+/// The words for the secrets of a request, which depend on how many it
+/// holds.
+pub(crate) struct Secrets {
+    /// The number and the noun, such as "1 secret" or "2 secrets".
+    counted: String,
+    /// "the secret" or "the secrets".
+    the: &'static str,
+    /// "this secret" or "these secrets".
+    these: &'static str,
+}
+
+impl Secrets {
+    /// The words for `count` secrets.
+    pub(crate) fn of(_count: usize) -> Self {
+        Self {
+            counted: String::new(),
+            the: "",
+            these: "",
+        }
+    }
+}
+
 /// Escapes `text` for HTML text and attribute values.
 pub(crate) fn escape(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
@@ -281,3 +303,6 @@ pub(crate) fn enrol() -> String {
     );
     document("Create a passkey", "Countersign", "Setup", &body)
 }
+
+#[cfg(test)]
+mod tests;

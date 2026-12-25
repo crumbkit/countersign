@@ -33,6 +33,11 @@ enum Fault {
     After(Operation),
     /// In place of the write, with [`StoreError::Unknown`].
     Lost(Operation),
+    /// After the write, with [`StoreError::Unknown`], and the next
+    /// [`Requests::get`] fails too.
+    AfterAndRead(Operation),
+    /// The next [`Requests::get`], with [`StoreError::Unknown`].
+    Read,
 }
 
 /// A store that fails the next call of one chosen operation, as a crash at
@@ -64,6 +69,14 @@ impl<R> Faulty<R> {
     /// [`StoreError::Unknown`], as a lost answer would.
     pub fn fail_after_write(&self, operation: Operation) {
         *lock::recovered(&self.fail) = Some(Fault::After(operation));
+    }
+
+    /// Lets the next call of `operation` write, then fails it and the
+    /// next read of a request with [`StoreError::Unknown`], as a store
+    /// that answers nothing for a moment would. The read after that one
+    /// sees the write.
+    pub fn fail_after_write_and_next_read(&self, operation: Operation) {
+        *lock::recovered(&self.fail) = Some(Fault::AfterAndRead(operation));
     }
 
     /// Fails the next call of `operation` with [`StoreError::Unknown`]
@@ -98,6 +111,10 @@ impl<R> Faulty<R> {
         if self.take(Fault::After(operation)) {
             return Err(StoreError::Unknown.into());
         }
+        if self.take(Fault::AfterAndRead(operation)) {
+            *lock::recovered(&self.fail) = Some(Fault::Read);
+            return Err(StoreError::Unknown.into());
+        }
         written
     }
 }
@@ -116,7 +133,14 @@ impl<R: Requests> Requests for Faulty<R> {
         id: &RequestId,
         now: Timestamp,
     ) -> impl Future<Output = Result<Option<Request>, StoreError>> + Send {
-        self.inner.get(id, now)
+        let fails = self.take(Fault::Read);
+        let read = self.inner.get(id, now);
+        async move {
+            if fails {
+                return Err(StoreError::Unknown);
+            }
+            read.await
+        }
     }
 
     fn add_challenge(

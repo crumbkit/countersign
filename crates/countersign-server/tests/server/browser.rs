@@ -9,11 +9,15 @@
 //! in its header and its `<meta>` tag, and the way its Refuse control
 //! submits, works out the `Origin` from them, and sends Refuse with it. No
 //! real browser runs here.
+//!
+//! The page also holds, in templates, the screens its script shows when the
+//! server refuses an approval. A test reads the template for the code that
+//! the server answers.
 
-use countersign_core::testing::later;
+use countersign_core::testing::{Operation, later};
 use http::Method;
 
-use super::harness::{ORIGIN, Server, now};
+use super::harness::{ORIGIN, Server, now, template};
 
 /// How the page sends a request, as the Fetch standard names a request's
 /// mode.
@@ -131,4 +135,50 @@ async fn a_refuse_with_a_null_origin_is_still_refused() {
         .await;
     assert_eq!(answer.status, 403);
     assert_eq!(answer.code(), "countersign::origin::refused");
+}
+
+#[tokio::test]
+async fn an_approval_written_before_the_store_failed_shows_not_known_yet_and_only_reload() {
+    let server = Server::new();
+    let mut passkey = server.enrol(now()).await;
+    let (status, _) = server.ask("s1", now()).await;
+    let path = format!("/r/{}", status.id);
+    let pending = server.browser(Method::GET, &path, "", now()).await.body;
+    server
+        .app
+        .stores()
+        .requests
+        .fail_after_write_and_next_read(Operation::Approve);
+    let answer = server.approve(&status.id, &mut passkey, now()).await;
+    assert_eq!(
+        answer.code(),
+        "countersign::store::unknown",
+        "{}",
+        answer.body
+    );
+    let shown = template(&pending, &answer.code());
+    for part in [
+        "<div class=\"banner warn\"><b>Whether your approval was recorded is not known yet.</b>",
+        "The server reported an error while saving your approval, but the save may have worked. Reload this page to see the answer.",
+        "<span class=\"m\" data-when></span>",
+        "Unlock 1 secret for an agent on this Mac?",
+        "<p>Run the dummy test</p>",
+        "Session, in the agent's words</dt><dd><span class=\"m\">s1</span>",
+        "<span>COUNTERSIGN_DUMMY</span>",
+        "Up to 2 hours, or until the agent says it has finished",
+        "<button class=\"btn\" type=\"button\" data-reload>Reload</button>",
+    ] {
+        assert!(shown.contains(part), "screen 6b lacks {part:?}:\n{shown}");
+    }
+    assert_eq!(
+        shown.matches("<button").count(),
+        1,
+        "Reload is the only button"
+    );
+    assert!(!shown.contains("Refuse"), "screen 6b has no Refuse");
+    let reloaded = server.browser(Method::GET, &path, "", now()).await.body;
+    assert!(
+        reloaded.contains("<h3>Approved</h3>"),
+        "a reload shows the saved approval:\n{reloaded}"
+    );
 }

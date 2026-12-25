@@ -6,7 +6,7 @@
 use countersign_core::testing::later;
 use http::Method;
 
-use super::harness::{MAC_KEY, Server, now};
+use super::harness::{MAC_KEY, Server, now, template};
 
 fn assert_holds(page: &str, screen: &str, parts: &[&str]) {
     for part in parts {
@@ -59,10 +59,47 @@ async fn screen_1_shows_a_pending_request_with_its_claimed_purpose() {
             "The page shows each secret's name only.",
             "Approve with Touch ID",
             ">Refuse</button>",
-            "Refusing releases nothing. The agent cannot ask for this secret again for 30 minutes.",
         ],
     );
     assert_safe(&server, &shown);
+}
+
+#[tokio::test]
+async fn the_line_under_refuse_says_no_agent_on_this_mac_can_ask_for_this_secret_again() {
+    let server = Server::new();
+    let (status, _) = server.ask("s1", now()).await;
+    let shown = page(&server, &status.id, "", now()).await;
+    let line = "<p class=\"fine\">Refusing releases nothing. No agent on this Mac can ask for this secret again for 30 minutes.</p>";
+    assert_eq!(
+        shown.matches(line).count(),
+        2,
+        "screens 1 and 6 each have the line under Refuse:\n{shown}"
+    );
+    assert!(!shown.contains("The agent cannot ask"));
+}
+
+#[tokio::test]
+async fn the_pending_page_shows_the_claimed_session_escaped_and_marked_claimed() {
+    let server = Server::new();
+    let body = serde_json::json!({
+        "credential": "COUNTERSIGN_DUMMY", "purpose": "Run the dummy test", "session": "<b>night-run</b>",
+        "duration_seconds": 60 * 60, "public_key": countersign_core::ids::base64url(&[1; 32]),
+    })
+    .to_string();
+    let answer = server
+        .tool(Method::POST, "/api/requests", MAC_KEY, &body, now())
+        .await;
+    let id = answer.json()["id"].as_str().unwrap().to_owned();
+    let shown = page(&server, &id, "", now()).await;
+    let fact = "<div><dt>Session, in the agent's words</dt><dd><span class=\"m\">&lt;b&gt;night-run&lt;/b&gt;</span> <span class=\"tag claimed\">Claimed</span></dd></div>";
+    let asked = "<div><dt>Asked by</dt><dd>An agent on this Mac <span class=\"tag proven\">Proven</span></dd></div>";
+    let screen_1 = shown.split("<template").next().unwrap();
+    assert!(
+        screen_1.contains(&format!("{asked}\n{fact}")),
+        "screen 1 shows the session below Asked by:\n{shown}"
+    );
+    assert!(template(&shown, "any").contains(&format!("{asked}\n{fact}")));
+    assert!(!shown.contains("<b>night-run"), "the session is escaped");
 }
 
 #[tokio::test]
@@ -162,42 +199,73 @@ async fn screen_5_shows_an_expired_request_and_a_withdrawn_one() {
 }
 
 #[tokio::test]
-async fn screen_6_shows_an_approval_that_was_not_recorded() {
+async fn screen_3_says_the_log_records_each_time_the_server_sends_the_secret() {
+    let server = Server::new();
+    let mut passkey = server.enrol(now()).await;
+    let (status, _) = server.ask("s1", now()).await;
+    server.approve(&status.id, &mut passkey, now()).await;
+    let shown = page(&server, &status.id, "", now()).await;
+    assert!(
+        shown.contains("<p class=\"sub\">You can close this page. The log records each time the server sends the secret to the agent.</p>"),
+        "{shown}"
+    );
+    assert!(!shown.contains("Each use of the secret"));
+}
+
+#[tokio::test]
+async fn screen_6_shows_the_purpose_the_session_and_the_duration_under_its_banner() {
     let server = Server::new();
     let (status, _) = server.ask("s1", now()).await;
-    let shown = page(
-        &server,
-        &status.id,
-        "?failed=countersign%3A%3Astore%3A%3Aunavailable",
-        later(now(), 6),
-    )
-    .await;
+    let shown = page(&server, &status.id, "", later(now(), 6)).await;
+    assert_holds(&shown, "6", &["<span>Expires in 9 min</span>"]);
+    let screen = template(&shown, "any");
     assert_holds(
-        &shown,
+        screen,
         "6",
         &[
-            "Expires in 9 min",
-            "Your approval was not recorded",
-            "Nothing was released.",
-            "The server could not save your approval, so it refused it to be safe. The request is still waiting.",
-            "Error</dt><dd class=\"m\">store::unavailable · 08:06</dd>",
+            "<div class=\"banner bad\"><b>Your approval was not recorded. Nothing was released.</b>",
+            "<span data-reason=\"countersign::store::unavailable\" hidden>The server could not save your approval, so it refused it to be safe. The request is still waiting.</span>",
+            "<span data-reason=\"any\" hidden>The passkey check did not pass, so the server refused your approval. The request is still waiting.</span>",
+            "<span class=\"m\" data-when></span></div>",
+            "<h3>Unlock 1 secret for an agent on this Mac?</h3>",
+            "Claimed, not proven",
+            "<p>Run the dummy test</p>",
+            "Asked by</dt><dd>An agent on this Mac <span class=\"tag proven\">Proven</span>",
+            "Session, in the agent's words</dt><dd><span class=\"m\">s1</span> <span class=\"tag claimed\">Claimed</span>",
+            "<span>COUNTERSIGN_DUMMY</span>",
+            "Up to 2 hours, or until the agent says it has finished",
             "Try again with Touch ID",
             ">Refuse</button>",
         ],
     );
+    let banner = screen.find("banner bad").unwrap();
+    let heading = screen.find("<h3>").unwrap();
+    assert!(banner < heading, "the banner stands above the request");
     assert_safe(&server, &shown);
-    let made_up = page(
-        &server,
-        &status.id,
+}
+
+#[tokio::test]
+async fn a_pending_page_with_any_failed_code_in_its_address_shows_the_pending_screen() {
+    let server = Server::new();
+    let (status, _) = server.ask("s1", now()).await;
+    let plain = page(&server, &status.id, "", now()).await;
+    for query in [
+        "?failed=countersign%3A%3Astore%3A%3Aunavailable",
+        "?failed=countersign::store::unknown",
+        "?failed=countersign%3A%3Apasskeys%3A%3Anot_verified",
         "?failed=%3Cscript%3Ealert(1)%3C%2Fscript%3E",
-        now(),
-    )
-    .await;
+    ] {
+        let shown = page(&server, &status.id, query, now()).await;
+        assert_eq!(shown, plain, "the address {query} changes the page");
+    }
+    let script = server
+        .browser(Method::GET, "/assets/countersign.js", "", now())
+        .await
+        .body;
     assert!(
-        made_up.contains("Unlock 1 secret"),
-        "an undeclared code shows screen 1"
+        !script.contains("?failed="),
+        "the script shows a refused approval without changing the address"
     );
-    assert!(!made_up.contains("alert(1)"));
 }
 
 #[tokio::test]

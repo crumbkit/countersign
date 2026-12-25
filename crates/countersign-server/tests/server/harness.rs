@@ -358,3 +358,16 @@ pub(crate) async fn read(response: Response<Full<Bytes>>) -> Answer {
 pub(crate) fn now() -> Timestamp {
     start()
 }
+
+/// What the `<template>` of `page` for refusal code `code` holds: the
+/// screen that the page's script shows in place of the pending screen when
+/// the server refuses an approval with that code.
+pub(crate) fn template<'a>(page: &'a str, code: &str) -> &'a str {
+    let open = format!("<template data-for=\"{code}\">");
+    assert!(
+        page.contains(&open),
+        "the page has no template for {code}:\n{page}"
+    );
+    let rest = page.split(&open).nth(1).unwrap();
+    rest.split("</template>").next().unwrap()
+}
