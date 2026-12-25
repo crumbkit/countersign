@@ -184,7 +184,7 @@ async fn an_approval_written_before_the_store_failed_shows_not_known_yet_and_onl
 }
 
 #[tokio::test]
-async fn a_refusal_for_a_withdrawn_request_shows_its_real_state_and_not_screen_6() {
+async fn a_refusal_for_a_withdrawn_request_reloads_the_page_and_shows_the_withdrawal() {
     let server = Server::new();
     let (status, _) = server.ask("s1", now()).await;
     let path = format!("/r/{}", status.id);

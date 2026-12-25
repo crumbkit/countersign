@@ -248,7 +248,7 @@ async fn screen_6_shows_the_purpose_the_session_and_the_duration_under_its_banne
 }
 
 #[tokio::test]
-async fn a_pending_page_with_any_failed_code_in_its_address_shows_the_pending_screen() {
+async fn a_pending_page_shows_the_pending_screen_whatever_follows_the_request_id() {
     let server = Server::new();
     let (status, _) = server.ask("s1", now()).await;
     let plain = page(&server, &status.id, "", now()).await;
