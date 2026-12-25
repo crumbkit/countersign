@@ -44,4 +44,6 @@
 - The approval page shows the session that the agent claims, and keeps the
   whole request on screen when an approval is refused while the request
   still waits, or when its result is not known yet, which offers only
-  Reload. Any other refusal reloads the page to show the request's state.
+  Reload. A refusal because the request no longer waits reloads the page to
+  show its state, and any other refusal shows the server's reason under the
+  Approve button.

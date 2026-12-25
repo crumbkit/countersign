@@ -156,14 +156,19 @@ fn duration_words(request: &Request) -> String {
     }
 }
 
-/// The buttons of screens 1 and 6, and the line under them.
+/// The buttons of screens 1 and 6, and the line under them. The Approve
+/// button's `data-reloads-on` lists the refusals after which the request
+/// no longer waits, because it was withdrawn, expired, answered or
+/// forgotten; the script loads the page again for those.
 fn decide(context: &Context<'_>, request: &Request, approve: &str) -> String {
     let block = context.config.limits.refusal_block.as_mins();
     format!(
-        "<div class=\"end\">\n<button class=\"btn\" type=\"button\" data-approve=\"{id}\">{approve}</button>\n<form method=\"post\" action=\"/r/{id}/refuse\"><button class=\"ghost\" type=\"submit\">Refuse</button></form>\n<p class=\"fine\" data-status hidden></p>\n<p class=\"fine\">Refusing releases nothing. No agent on {label} can ask for {these} again for {block} minutes.</p>\n</div>\n",
+        "<div class=\"end\">\n<button class=\"btn\" type=\"button\" data-approve=\"{id}\" data-reloads-on=\"{wrong_state} {not_found}\">{approve}</button>\n<form method=\"post\" action=\"/r/{id}/refuse\"><button class=\"ghost\" type=\"submit\">Refuse</button></form>\n<p class=\"fine\" data-status hidden></p>\n<p class=\"fine\">Refusing releases nothing. No agent on {label} can ask for {these} again for {block} minutes.</p>\n</div>\n",
         id = request.id,
         label = escape(&context.label(request)),
         these = Secrets::asked(request).these,
+        wrong_state = problem::WRONG_STATE.code,
+        not_found = problem::NOT_FOUND.code,
     )
 }
 
@@ -187,9 +192,10 @@ fn asked(context: &Context<'_>, request: &Request) -> String {
 /// `data-for` lists the refusals it answers: a code, or `begin:` or
 /// `finish:` and a code for a refusal from that step of an approval. 6b
 /// answers only an unknown result of finishing an approval, which may have
-/// been saved. The script reloads the page for a refusal that no template
-/// lists, so the page shows the request's state. It fills in the code and
-/// the time in the server's time zone.
+/// been saved. The script fills in the code and the time in the server's
+/// time zone. For a refusal that no template lists, the script loads the
+/// page again when the Approve button's `data-reloads-on` lists it, and
+/// otherwise shows the server's sentence under the button.
 fn pending(context: &Context<'_>, request: &Request) -> String {
     let asked = asked(context, request);
     let when = format!(

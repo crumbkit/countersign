@@ -56,14 +56,24 @@ function pick(elements, key, code, step) {
   return [...elements].find((element) => element.dataset[key].split(" ").some((listed) => tokens.includes(listed)));
 }
 
-// Shows the screen that the page holds in a template for a refusal from
-// `step` of an approval in place of the screen on show. A refusal that no
-// template lists leaves no request waiting, so the page is loaded again
-// and shows the request's state.
-function refused(id, code, step) {
+// Answers a refusal from `step` of an approval that `button` started.
+// A template that lists the refusal holds the screen to show in place of
+// the one on show. A refusal that the button's `data-reloads-on` lists
+// means the request no longer waits, so the page is loaded again and
+// shows the request's state. Any other refusal shows the server's
+// sentence under the button, as enrolment does, and the button works
+// again.
+function refused(button, error, step) {
+  const id = button.dataset.approve;
+  const code = error.code;
   const template = pick(document.querySelectorAll("template[data-for]"), "for", code, step);
   if (!template) {
-    location.assign(`/r/${id}`);
+    if (button.dataset.reloadsOn.split(" ").includes(code)) {
+      location.assign(`/r/${id}`);
+    } else {
+      show(button, error.message);
+      button.disabled = false;
+    }
     return;
   }
   const screen = template.content.cloneNode(true);
@@ -109,7 +119,7 @@ async function approve(button) {
     location.assign(`/r/${id}`);
   } catch (error) {
     if (error.code) {
-      refused(id, error.code, step);
+      refused(button, error, step);
     } else {
       show(button, "The passkey prompt was closed. Nothing was approved.");
       button.disabled = false;

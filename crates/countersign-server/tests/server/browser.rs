@@ -210,7 +210,7 @@ async fn a_refusal_for_a_withdrawn_request_reloads_the_page_and_shows_the_withdr
     ] {
         assert!(
             template_for(&pending, &token).is_none(),
-            "a refusal {token} leaves no request waiting, so the script reloads the page"
+            "no template answers {token}, so the page shows neither screen 6 nor 6b for it"
         );
     }
     let reloaded = server.browser(Method::GET, &path, "", now()).await.body;
