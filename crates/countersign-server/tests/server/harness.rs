@@ -359,15 +359,26 @@ pub(crate) fn now() -> Timestamp {
     start()
 }
 
-/// What the `<template>` of `page` for refusal code `code` holds: the
-/// screen that the page's script shows in place of the pending screen when
-/// the server refuses an approval with that code.
-pub(crate) fn template<'a>(page: &'a str, code: &str) -> &'a str {
-    let open = format!("<template data-for=\"{code}\">");
-    assert!(
-        page.contains(&open),
-        "the page has no template for {code}:\n{page}"
-    );
-    let rest = page.split(&open).nth(1).unwrap();
-    rest.split("</template>").next().unwrap()
+/// What the `<template>` of `page` for `token` holds: the screen that the
+/// page's script shows in place of the pending screen when the server
+/// refuses an approval. A token is a refusal code, or a code after
+/// `begin:` or `finish:` for a refusal from that step of an approval.
+/// `None` when no template lists the token, and the script then reloads
+/// the page.
+pub(crate) fn template_for<'a>(page: &'a str, token: &str) -> Option<&'a str> {
+    page.split("<template data-for=\"")
+        .skip(1)
+        .find_map(|rest| {
+            let (tokens, rest) = rest.split_once("\">")?;
+            tokens
+                .split(' ')
+                .any(|listed| listed == token)
+                .then(|| rest.split("</template>").next().unwrap())
+        })
+}
+
+/// What the `<template>` of `page` for `token` holds, which must exist.
+pub(crate) fn template<'a>(page: &'a str, token: &str) -> &'a str {
+    template_for(page, token)
+        .unwrap_or_else(|| panic!("the page has no template for {token}:\n{page}"))
 }

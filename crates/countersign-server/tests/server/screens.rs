@@ -98,7 +98,10 @@ async fn the_pending_page_shows_the_claimed_session_escaped_and_marked_claimed()
         screen_1.contains(&format!("{asked}\n{fact}")),
         "screen 1 shows the session below Asked by:\n{shown}"
     );
-    assert!(template(&shown, "any").contains(&format!("{asked}\n{fact}")));
+    assert!(
+        template(&shown, "countersign::passkeys::not_verified")
+            .contains(&format!("{asked}\n{fact}"))
+    );
     assert!(!shown.contains("<b>night-run"), "the session is escaped");
 }
 
@@ -218,15 +221,15 @@ async fn screen_6_shows_the_purpose_the_session_and_the_duration_under_its_banne
     let (status, _) = server.ask("s1", now()).await;
     let shown = page(&server, &status.id, "", later(now(), 6)).await;
     assert_holds(&shown, "6", &["<span>Expires in 9 min</span>"]);
-    let screen = template(&shown, "any");
+    let screen = template(&shown, "countersign::store::unavailable");
     assert_holds(
         screen,
         "6",
         &[
             "<div class=\"banner bad\"><b>Your approval was not recorded. Nothing was released.</b>",
-            "<span data-reason=\"countersign::store::unavailable\" hidden>The server could not save your approval, so it refused it to be safe. The request is still waiting.</span>",
-            "<span data-reason=\"any\" hidden>The passkey check did not pass, so the server refused your approval. The request is still waiting.</span>",
-            "<span class=\"m\" data-when></span></div>",
+            "<span data-reason=\"countersign::store::unavailable begin:countersign::store::unknown\" hidden>The server could not save your approval, so it refused it to be safe. The request is still waiting.</span>",
+            "<span data-reason=\"countersign::passkeys::not_verified\" hidden>The passkey check did not pass, so the server refused your approval. The request is still waiting.</span>",
+            "<span class=\"m\" data-when data-zone=\"UTC\"></span></div>",
             "<h3>Unlock 1 secret for an agent on this Mac?</h3>",
             "Claimed, not proven",
             "<p>Run the dummy test</p>",

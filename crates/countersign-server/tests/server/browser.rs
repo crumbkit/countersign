@@ -17,7 +17,7 @@
 use countersign_core::testing::{Operation, later};
 use http::Method;
 
-use super::harness::{ORIGIN, Server, now, template};
+use super::harness::{MAC_KEY, ORIGIN, Server, now, template, template_for};
 
 /// How the page sends a request, as the Fetch standard names a request's
 /// mode.
@@ -156,11 +156,11 @@ async fn an_approval_written_before_the_store_failed_shows_not_known_yet_and_onl
         "{}",
         answer.body
     );
-    let shown = template(&pending, &answer.code());
+    let shown = template(&pending, &format!("finish:{}", answer.code()));
     for part in [
         "<div class=\"banner warn\"><b>Whether your approval was recorded is not known yet.</b>",
         "The server reported an error while saving your approval, but the save may have worked. Reload this page to see the answer.",
-        "<span class=\"m\" data-when></span>",
+        "<span class=\"m\" data-when data-zone=\"UTC\"></span>",
         "Unlock 1 secret for an agent on this Mac?",
         "<p>Run the dummy test</p>",
         "Session, in the agent's words</dt><dd><span class=\"m\">s1</span>",
@@ -181,4 +181,68 @@ async fn an_approval_written_before_the_store_failed_shows_not_known_yet_and_onl
         reloaded.contains("<h3>Approved</h3>"),
         "a reload shows the saved approval:\n{reloaded}"
     );
+}
+
+#[tokio::test]
+async fn a_refusal_for_a_withdrawn_request_shows_its_real_state_and_not_screen_6() {
+    let server = Server::new();
+    let (status, _) = server.ask("s1", now()).await;
+    let path = format!("/r/{}", status.id);
+    let pending = server.browser(Method::GET, &path, "", now()).await.body;
+    let withdraw = format!("/api/requests/{}/withdraw", status.id);
+    server
+        .tool(Method::POST, &withdraw, MAC_KEY, "", now())
+        .await;
+    let begun = server
+        .browser(Method::POST, &format!("{path}/approve/begin"), "{}", now())
+        .await;
+    assert_eq!(begun.code(), "countersign::requests::wrong_state");
+    assert!(
+        template_for(&pending, "any").is_none(),
+        "no template answers every refusal"
+    );
+    for token in [
+        format!("begin:{}", begun.code()),
+        begun.code(),
+        "countersign::requests::not_found".to_owned(),
+        "countersign::challenges::unknown".to_owned(),
+        "finish:countersign::challenges::unknown".to_owned(),
+    ] {
+        assert!(
+            template_for(&pending, &token).is_none(),
+            "a refusal {token} leaves no request waiting, so the script reloads the page"
+        );
+    }
+    let reloaded = server.browser(Method::GET, &path, "", now()).await.body;
+    assert!(
+        reloaded.contains("The agent withdrew this request"),
+        "{reloaded}"
+    );
+}
+
+#[tokio::test]
+async fn only_a_refusal_that_leaves_the_request_pending_shows_screen_6_or_6b() {
+    let server = Server::new();
+    let (status, _) = server.ask("s1", now()).await;
+    let pending = server
+        .browser(Method::GET, &format!("/r/{}", status.id), "", now())
+        .await
+        .body;
+    let tokens: Vec<&str> = pending
+        .split("<template data-for=\"")
+        .skip(1)
+        .filter_map(|rest| rest.split('"').next())
+        .collect();
+    assert_eq!(
+        tokens,
+        [
+            "countersign::store::unavailable countersign::passkeys::not_verified begin:countersign::store::unknown",
+            "finish:countersign::store::unknown",
+        ],
+        "screen 6 answers a store that refused to save or a passkey check that did not pass, and an unknown result of starting an approval; 6b answers only an unknown result of finishing one"
+    );
+    let screen_6 = template(&pending, "begin:countersign::store::unknown");
+    assert!(screen_6.contains(
+        "<span data-reason=\"countersign::store::unavailable begin:countersign::store::unknown\" hidden>The server could not save"
+    ));
 }
