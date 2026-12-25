@@ -487,11 +487,12 @@ dependencies = [
 
 [[package]]
 name = "crumbkit"
-version = "0.7.1"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f058c2bc504165cad63b1ced7ff31582415c3db90644f808204a3e874b2ed20d"
+checksum = "788bc3b098349ec5df44f04a20b50283633ef430a6984d8cc863a67f4db6fc25"
 dependencies = [
  "clap",
+ "crumbkit-codes",
  "crumbkit-derive",
  "is-ai-agent",
  "jiff 1.1.1",
@@ -502,10 +503,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "crumbkit-derive"
-version = "0.7.1"
+name = "crumbkit-codes"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d558cd3cd1bd02ae49760a822d046384c5dd22e4b417f8ee46bdd4e0ef93f74a"
+checksum = "d1c25e9831ee951341ee98b7223ad81456f2f0479c2bc8a01e30f996191883b8"
+dependencies = [
+ "crumbkit-derive",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "crumbkit-derive"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "87c146a2ab64dca1eb67d542e031eb258b82ed8a8a538e44d2efab8c7b70c62e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -514,18 +527,18 @@ dependencies = [
 
 [[package]]
 name = "crumbkit-durable"
-version = "0.7.1"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b6f6d00ed107e2e4190c1f5f4064b59b257b8e4d14995ff4d485da3c1b10731c"
+checksum = "e5fdb8003657da425e063710300e46d3fd78f281a9cd5710827bacb427b8e7cd"
 dependencies = [
  "rustix",
 ]
 
 [[package]]
 name = "crumbkit-markdown"
-version = "0.7.1"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8507c95b81a53060daee508ea6d4e25d5489203c01cd13ac78325a47f0610b75"
+checksum = "0a9af56fc12bd5c14e301f282683bb56d8f87ac51a26eaf19e63507da1a46f3e"
 dependencies = [
  "crumbkit",
  "serde",
@@ -534,18 +547,18 @@ dependencies = [
 
 [[package]]
 name = "crumbkit-signal"
-version = "0.7.1"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5ccc3b3bc880694373796bd1195c753f0233b8f94151155b9782757eb516e1ac"
+checksum = "5982752aa1ddd5bd48a7523273dd90c310e91852bc5de8a396765bda67a82a31"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "crumbkit-test"
-version = "0.7.1"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "86c8648fac0de7ec83e41740d2a0d0a6efdcb124249427e648ee8f30ffa284cd"
+checksum = "0d7f46d8037ff6607744f23ce2b97c6830b606cae5a3529ed97391df02e4b37b"
 dependencies = [
  "clap",
  "crumbkit",
@@ -560,9 +573,9 @@ dependencies = [
 
 [[package]]
 name = "crumbkit-usage"
-version = "0.7.1"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b64d104874f9d14f51afb7ad2769c8ccfd635c9d938d0dce7e9e4c4b9b70004"
+checksum = "6e5a643522adbc2114f588bf07e87b4cf004db52bf3ed3881594d35e5c8929fe"
 dependencies = [
  "clap",
  "crumbkit",

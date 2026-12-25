@@ -3,7 +3,7 @@
 # version that countersign-cli names and that version's release tag commit.
 
 schema = "crumbkit/adoption/v1"
-standards = { version = "0.7.1", commit = "5c121d5a11b5c73074773f4fd4a8b9b3c924a0fa" }
+standards = { version = "0.9.0", commit = "1227473298dc32eeee2e0d7819ff1fe0c5f4279c" }
 
 # crates/countersign-cli/Cargo.toml names crumbkit and crumbkit-usage, and
 # crumbkit-test as a dev-dependency, which the crumbkit profile covers.
@@ -29,9 +29,9 @@ note = "Every failure of the countersign command is a variant of CommandError, w
 
 [[binding]]
 rule = "KIT-4"
-owners = ["crates/countersign-cli/tests/golden/schemas"]
-checks = ["check_schema_goldens, through crumbkit_test::conventions! in crates/countersign-cli/tests/conventions.rs"]
-note = "Each document's schema is pinned in a golden file under crates/countersign-cli/tests/golden/schemas."
+owners = ["crates/countersign-cli/tests/golden/schemas", "crates/countersign-cli/tests/released-breaks.json"]
+checks = ["check_schema_goldens and check_released_shapes, through crumbkit_test::conventions! in crates/countersign-cli/tests/conventions.rs"]
+note = "Each document's schema is pinned in a golden file under crates/countersign-cli/tests/golden/schemas. countersign has no release yet, so tests/released-breaks.json lists every document under `unreleased` and tests/released/ holds no frozen copy. The last commit before the first release runs `RELEASED_SHAPES=freeze cargo test -p countersign-cli released` and commits the copies it writes."
 
 [[binding]]
 rule = "KIT-5"
