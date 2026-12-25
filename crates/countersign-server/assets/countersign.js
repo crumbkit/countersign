@@ -34,31 +34,44 @@ function show(element, text) {
   status.hidden = false;
 }
 
-// The code of a refusal and the time now, as screens 6 and 6b show them.
-function when(code) {
-  const now = new Date();
-  const pad = (number) => String(number).padStart(2, "0");
-  return `${code.replace(/^countersign::/, "")} · ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+// The code of a refusal and the time now in the server's time zone, as
+// screens 6 and 6b show them. Without a zone it is the time on this device.
+function when(code, zone) {
+  const options = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+  if (zone) options.timeZone = zone;
+  let time;
+  try {
+    time = new Intl.DateTimeFormat("en-GB", options).format(new Date());
+  } catch {
+    delete options.timeZone;
+    time = new Intl.DateTimeFormat("en-GB", options).format(new Date());
+  }
+  return `${code.replace(/^countersign::/, "")} · ${time}`;
 }
 
-// The element of `elements` whose `data-<key>` names `code`, or else the
-// one that names "any".
-function pick(elements, key, code) {
-  const list = [...elements];
-  return list.find((element) => element.dataset[key] === code) || list.find((element) => element.dataset[key] === "any");
+// The element of `elements` whose `data-<key>` lists `code` or
+// `<step>:<code>`.
+function pick(elements, key, code, step) {
+  const tokens = [code, `${step}:${code}`];
+  return [...elements].find((element) => element.dataset[key].split(" ").some((listed) => tokens.includes(listed)));
 }
 
-// Shows the screen that the page holds in a template for a refused
-// approval's code in place of the screen on show. The address stays the
-// same, so no link can open this screen.
-function refused(code) {
-  const template = pick(document.querySelectorAll("template[data-for]"), "for", code);
+// Shows the screen that the page holds in a template for a refusal from
+// `step` of an approval in place of the screen on show. A refusal that no
+// template lists leaves no request waiting, so the page is loaded again
+// and shows the request's state.
+function refused(id, code, step) {
+  const template = pick(document.querySelectorAll("template[data-for]"), "for", code, step);
+  if (!template) {
+    location.assign(`/r/${id}`);
+    return;
+  }
   const screen = template.content.cloneNode(true);
   const reasons = screen.querySelectorAll("[data-reason]");
-  const reason = pick(reasons, "reason", code);
+  const reason = pick(reasons, "reason", code, step);
   for (const other of reasons) if (other !== reason) other.remove();
   if (reason) reason.hidden = false;
-  for (const element of screen.querySelectorAll("[data-when]")) element.textContent = when(code);
+  for (const element of screen.querySelectorAll("[data-when]")) element.textContent = when(code, element.dataset.zone);
   const body = document.querySelector(".body");
   for (const child of [...body.children]) if (child.tagName !== "TEMPLATE") child.remove();
   body.prepend(screen);
@@ -69,6 +82,7 @@ function refused(code) {
 async function approve(button) {
   const id = button.dataset.approve;
   button.disabled = true;
+  let step = "begin";
   try {
     const begun = await post(`/r/${id}/approve/begin`, {});
     const options = begun.options.publicKey;
@@ -76,6 +90,7 @@ async function approve(button) {
     for (const allowed of options.allowCredentials || []) allowed.id = b64.decode(allowed.id);
     const credential = await navigator.credentials.get({ publicKey: options });
     const response = credential.response;
+    step = "finish";
     await post(`/r/${id}/approve/finish`, {
       challenge: begun.challenge,
       credential: {
@@ -94,7 +109,7 @@ async function approve(button) {
     location.assign(`/r/${id}`);
   } catch (error) {
     if (error.code) {
-      refused(error.code);
+      refused(id, error.code, step);
     } else {
       show(button, "The passkey prompt was closed. Nothing was approved.");
       button.disabled = false;

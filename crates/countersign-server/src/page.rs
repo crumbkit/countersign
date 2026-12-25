@@ -183,17 +183,26 @@ fn asked(context: &Context<'_>, request: &Request) -> String {
 
 /// Screen 1: a pending request. It carries screens 6 and 6b as templates,
 /// which the page's script shows in place of screen 1 when the server
-/// refuses an approval: 6b for a refusal whose code says the server cannot
-/// tell whether the approval was saved, 6 for any other refusal. The
-/// script fills in the code and the time.
+/// refuses an approval and the request still waits. Each template's
+/// `data-for` lists the refusals it answers: a code, or `begin:` or
+/// `finish:` and a code for a refusal from that step of an approval. 6b
+/// answers only an unknown result of finishing an approval, which may have
+/// been saved. The script reloads the page for a refusal that no template
+/// lists, so the page shows the request's state. It fills in the code and
+/// the time in the server's time zone.
 fn pending(context: &Context<'_>, request: &Request) -> String {
     let asked = asked(context, request);
+    let when = format!(
+        "<span class=\"m\" data-when data-zone=\"{}\"></span>",
+        escape(context.zone().iana_name().unwrap_or_default())
+    );
     format!(
-        "{asked}<p class=\"sub\">The page shows each secret's name only. The agent receives the value, encrypted so that only it can read it.</p>\n{decide}<template data-for=\"any\">\n<div class=\"banner bad\"><b>Your approval was not recorded. Nothing was released.</b><span data-reason=\"{unavailable}\" hidden>The server could not save your approval, so it refused it to be safe. The request is still waiting.</span><span data-reason=\"any\" hidden>The passkey check did not pass, so the server refused your approval. The request is still waiting.</span><span class=\"m\" data-when></span></div>\n{asked}{again}</template>\n<template data-for=\"{unknown}\">\n<div class=\"banner warn\"><b>Whether your approval was recorded is not known yet.</b><span>The server reported an error while saving your approval, but the save may have worked. Reload this page to see the answer.</span><span class=\"m\" data-when></span></div>\n{asked}<div class=\"end\">\n<button class=\"btn\" type=\"button\" data-reload>Reload</button>\n</div>\n</template>\n",
+        "{asked}<p class=\"sub\">The page shows each secret's name only. The agent receives the value, encrypted so that only it can read it.</p>\n{decide}<template data-for=\"{unavailable} {not_verified} begin:{unknown}\">\n<div class=\"banner bad\"><b>Your approval was not recorded. Nothing was released.</b><span data-reason=\"{unavailable} begin:{unknown}\" hidden>The server could not save your approval, so it refused it to be safe. The request is still waiting.</span><span data-reason=\"{not_verified}\" hidden>The passkey check did not pass, so the server refused your approval. The request is still waiting.</span>{when}</div>\n{asked}{again}</template>\n<template data-for=\"finish:{unknown}\">\n<div class=\"banner warn\"><b>Whether your approval was recorded is not known yet.</b><span>The server reported an error while saving your approval, but the save may have worked. Reload this page to see the answer.</span>{when}</div>\n{asked}<div class=\"end\">\n<button class=\"btn\" type=\"button\" data-reload>Reload</button>\n</div>\n</template>\n",
         decide = decide(context, request, "Approve with Touch ID"),
         again = decide(context, request, "Try again with Touch ID"),
         unavailable = problem::UNAVAILABLE.code,
         unknown = problem::UNKNOWN.code,
+        not_verified = problem::NOT_VERIFIED.code,
     )
 }
 

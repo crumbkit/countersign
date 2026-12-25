@@ -379,6 +379,10 @@ pub(crate) fn template_for<'a>(page: &'a str, token: &str) -> Option<&'a str> {
 
 /// What the `<template>` of `page` for `token` holds, which must exist.
 pub(crate) fn template<'a>(page: &'a str, token: &str) -> &'a str {
-    template_for(page, token)
-        .unwrap_or_else(|| panic!("the page has no template for {token}:\n{page}"))
+    let found = template_for(page, token);
+    assert!(
+        found.is_some(),
+        "the page has no template for {token}:\n{page}"
+    );
+    found.unwrap()
 }

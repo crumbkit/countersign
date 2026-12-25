@@ -42,5 +42,6 @@
   A release is sent after such a write only when the request is still
   approved and the audit holds the send's entry.
 - The approval page shows the session that the agent claims, and keeps the
-  whole request on screen when an approval is refused or its result is not
-  known yet; the second case offers only Reload.
+  whole request on screen when an approval is refused while the request
+  still waits, or when its result is not known yet, which offers only
+  Reload. Any other refusal reloads the page to show the request's state.
