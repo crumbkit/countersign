@@ -34,9 +34,65 @@ function show(element, text) {
   status.hidden = false;
 }
 
+// The code of a refusal and the time now in the server's time zone, as
+// screens 6 and 6b show them. Without a zone it is the time on this device.
+function when(code, zone) {
+  const options = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+  if (zone) options.timeZone = zone;
+  let time;
+  try {
+    time = new Intl.DateTimeFormat("en-GB", options).format(new Date());
+  } catch {
+    delete options.timeZone;
+    time = new Intl.DateTimeFormat("en-GB", options).format(new Date());
+  }
+  return `${code.replace(/^countersign::/, "")} · ${time}`;
+}
+
+// The element of `elements` whose `data-<key>` lists `code` or
+// `<step>:<code>`.
+function pick(elements, key, code, step) {
+  const tokens = [code, `${step}:${code}`];
+  return [...elements].find((element) => element.dataset[key].split(" ").some((listed) => tokens.includes(listed)));
+}
+
+// Answers a refusal from `step` of an approval that `button` started.
+// A template that lists the refusal holds the screen to show in place of
+// the one on show. A refusal that the button's `data-reloads-on` lists
+// means the request no longer waits, so the page is loaded again and
+// shows the request's state. Any other refusal shows the server's
+// sentence under the button, as enrolment does, and the button works
+// again.
+function refused(button, error, step) {
+  const id = button.dataset.approve;
+  const code = error.code;
+  const template = pick(document.querySelectorAll("template[data-for]"), "for", code, step);
+  if (!template) {
+    if (button.dataset.reloadsOn.split(" ").includes(code)) {
+      location.assign(`/r/${id}`);
+    } else {
+      show(button, error.message);
+      button.disabled = false;
+    }
+    return;
+  }
+  const screen = template.content.cloneNode(true);
+  const reasons = screen.querySelectorAll("[data-reason]");
+  const reason = pick(reasons, "reason", code, step);
+  for (const other of reasons) if (other !== reason) other.remove();
+  if (reason) reason.hidden = false;
+  for (const element of screen.querySelectorAll("[data-when]")) element.textContent = when(code, element.dataset.zone);
+  const body = document.querySelector(".body");
+  for (const child of [...body.children]) if (child.tagName !== "TEMPLATE") child.remove();
+  body.prepend(screen);
+  wire(body);
+  window.scrollTo(0, 0);
+}
+
 async function approve(button) {
   const id = button.dataset.approve;
   button.disabled = true;
+  let step = "begin";
   try {
     const begun = await post(`/r/${id}/approve/begin`, {});
     const options = begun.options.publicKey;
@@ -44,6 +100,7 @@ async function approve(button) {
     for (const allowed of options.allowCredentials || []) allowed.id = b64.decode(allowed.id);
     const credential = await navigator.credentials.get({ publicKey: options });
     const response = credential.response;
+    step = "finish";
     await post(`/r/${id}/approve/finish`, {
       challenge: begun.challenge,
       credential: {
@@ -62,7 +119,7 @@ async function approve(button) {
     location.assign(`/r/${id}`);
   } catch (error) {
     if (error.code) {
-      location.assign(`/r/${id}?failed=${encodeURIComponent(error.code)}`);
+      refused(button, error, step);
     } else {
       show(button, "The passkey prompt was closed. Nothing was approved.");
       button.disabled = false;
@@ -104,10 +161,19 @@ async function enrol(form) {
   }
 }
 
-document.addEventListener("DOMContentLoaded", () => {
-  for (const button of document.querySelectorAll("[data-approve]")) {
+// Connects the buttons in `root`. The content of a template is not in
+// `root` until a screen is shown from it.
+function wire(root) {
+  for (const button of root.querySelectorAll("[data-approve]")) {
     button.addEventListener("click", () => approve(button));
   }
+  for (const button of root.querySelectorAll("[data-reload]")) {
+    button.addEventListener("click", () => location.reload());
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  wire(document);
   for (const form of document.querySelectorAll("[data-enrol]")) {
     form.addEventListener("submit", (event) => {
       event.preventDefault();

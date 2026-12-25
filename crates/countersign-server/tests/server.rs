@@ -15,5 +15,6 @@ mod server {
     pub(crate) mod harness;
     mod listen;
     mod proof;
+    mod refusals;
     mod screens;
 }

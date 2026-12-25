@@ -358,3 +358,31 @@ pub(crate) async fn read(response: Response<Full<Bytes>>) -> Answer {
 pub(crate) fn now() -> Timestamp {
     start()
 }
+
+/// What the `<template>` of `page` for `token` holds: the screen that the
+/// page's script shows in place of the pending screen when the server
+/// refuses an approval. A token is a refusal code, or a code after
+/// `begin:` or `finish:` for a refusal from that step of an approval.
+/// `None` when no template lists the token, and the script then reloads
+/// the page.
+pub(crate) fn template_for<'a>(page: &'a str, token: &str) -> Option<&'a str> {
+    page.split("<template data-for=\"")
+        .skip(1)
+        .find_map(|rest| {
+            let (tokens, rest) = rest.split_once("\">")?;
+            tokens
+                .split(' ')
+                .any(|listed| listed == token)
+                .then(|| rest.split("</template>").next().unwrap())
+        })
+}
+
+/// What the `<template>` of `page` for `token` holds, which must exist.
+pub(crate) fn template<'a>(page: &'a str, token: &str) -> &'a str {
+    let found = template_for(page, token);
+    assert!(
+        found.is_some(),
+        "the page has no template for {token}:\n{page}"
+    );
+    found.unwrap()
+}
