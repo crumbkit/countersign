@@ -1,7 +1,7 @@
-# countersign's pull-request lane and its scheduled advisory check, which the
-# `lanes` decision in rust-standards.toml records (BASE-25). The lane job
-# calls the Rust standards' shared lane at the commit that
-# `standards.commit` in rust-standards.toml names.
+# countersign's pull-request lane, its file-size check and its scheduled
+# advisory check, which the `lanes` decision in rust-standards.toml records
+# (BASE-25). The lane job calls the Rust standards' shared lane at the
+# commit that `standards.commit` in rust-standards.toml names.
 name: CI
 
 on:
