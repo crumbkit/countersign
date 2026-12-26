@@ -22,15 +22,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The shared lane: format, workflows, secrets, deny, shear, clippy, tests,
-  # doctests, rustdoc and each feature alone. Its check is `lane / lane`.
+  # The shared lane: format, debug profile, workflows, secrets, deny, shear,
+  # clippy, tests, rebuild, doctests, rustdoc and each feature alone. Its check is `lane / lane`.
   # countersign adopts the library profile, so the lane runs its rustdoc and
   # features steps (LIB-2, LIB-5).
   lane:
     if: github.event_name != 'schedule'
     permissions:
       contents: read # The shared lane's actions/checkout reads the repository.
-    uses: crumbkit/rust-standards/.github/workflows/rust-lane.yml@f301c2578ddb4544991397e0a963022e1a205d63
+    uses: crumbkit/rust-standards/.github/workflows/rust-lane.yml@7ad4ffecb47e47e3f975d8434d66f67a6d9697f6
     with:
       library: true
       # The pull-request lane's time budget (BASE-25).
