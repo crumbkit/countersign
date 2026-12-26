@@ -77,6 +77,7 @@ note = "The server logs request IDs, states and refusal codes, never a header, t
 id = "lanes"
 requirement = """
 - Lane: `lane` in .github/workflows/ci.yml, on each pull request, each push to main and each run started by hand. It calls the shared lane, .github/workflows/rust-lane.yml of crumbkit/rust-standards at the commit that `standards.commit` names, with `library: true`, so it runs every step of the pull-request lane: format, debug profile, workflows, secrets, deny, shear, clippy, tests, rebuild, doctests, rustdoc and features. The `debug profile` step checks BASE-59 and the `rebuild` step checks BASE-60. Its budget is ten minutes, the job's timeout. Its check is `lane / lane`.
+- Lane: `file-size` in .github/workflows/ci.yml, on each pull request. It calls file-size.yml of crumbkit/standards at the commit that standards/file-size-pin.toml names, which fails the pull request when it adds a source file over 400 lines, takes one past 400, or grows one already over 400. Its check is `file-size / file-size`; the ruleset does not require it.
 - Lane: `advisories` in .github/workflows/ci.yml, daily at 06:43 UTC, on each push to main and on each run started by hand. Nothing waits for it.
 - Required checks: the owner sets the ruleset of `main` to require `lane / lane`.
 """
