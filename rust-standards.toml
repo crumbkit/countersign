@@ -59,7 +59,7 @@ note = "lock::recovered takes every std::sync lock. The in-memory stores make ea
 rule = "SVC-1"
 owners = ["crates/countersign-server/src/tasks.rs"]
 checks = ["clippy disallowed_methods (clippy.toml)", "serve_answers_on_both_addresses_and_returns_at_shutdown in crates/countersign-server/tests/server/listen.rs"]
-note = "Tasks holds a JoinSet that owns each connection task. serve drains the connections for up to 5 seconds at shutdown, then aborts what remains and waits for each task to end. Tests that spawn a task say in their #[expect] who joins it."
+note = "Tasks holds a JoinSet that owns each connection task. serve drains the connections for up to 5 seconds at shutdown, then aborts what remains and waits for each task to end. Test code may spawn a task without an exception (BASE-5); the test's runtime ends any task still running when the test ends."
 
 [[binding]]
 rule = "SVC-4"

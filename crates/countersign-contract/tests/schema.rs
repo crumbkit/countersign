@@ -1,6 +1,8 @@
 //! The committed schema files under `schema/` match the contract types.
 //! `cargo run -p countersign-contract --example schema` rewrites them.
 
+#![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
+
 use std::path::Path;
 
 #[path = "schemas/all.rs"]
