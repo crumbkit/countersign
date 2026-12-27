@@ -133,6 +133,8 @@ async fn main() -> ExitCode {
         Ok(listeners) => listeners,
         Err(error) => return fail(&error.to_string()),
     };
+    // The bound port, which differs from --port when --port is 0.
+    let port = listeners.port();
     let Ok(key) = random::<32>().map(|bytes| SecretString::from(base64url(&bytes))) else {
         return fail("the operating system gave no random bytes");
     };
@@ -142,14 +144,12 @@ async fn main() -> ExitCode {
             options.key_file.display()
         ));
     }
-    let (Ok(verifier), Ok(dummy)) = (
-        PasskeyVerifier::for_localhost(options.port),
-        DummyCredential::new(),
-    ) else {
+    let (Ok(verifier), Ok(dummy)) = (PasskeyVerifier::for_localhost(port), DummyCredential::new())
+    else {
         return fail("could not set up the passkey verifier or the dummy credential");
     };
     let config = Config {
-        port: options.port,
+        port,
         requesters: vec![Requester {
             id: RequesterId("this-mac".to_owned()),
             label: "this Mac".to_owned(),
@@ -181,7 +181,6 @@ async fn main() -> ExitCode {
         "countersign listens on 127.0.0.1:{port} and [::1]:{port}, holding only a dummy credential.\n\
          Open {enrol} and enter this setup code within 10 minutes; it works once:\n\n    {code}\n\n\
          The requester key is in {key_file}.",
-        port = options.port,
         enrol = app.enrol_link(),
         code = shown,
         key_file = options.key_file.display(),

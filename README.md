@@ -104,6 +104,15 @@ commands list` lists every command.
   browser; this has not been checked yet.
 - Anyone who has a request's link can read the request's names and refuse
   it. Approving needs the passkey.
+- The countersign command appends one line for each run to a usage log,
+  `$XDG_STATE_HOME/countersign/usage.jsonl` or
+  `~/.local/state/countersign/usage.jsonl`, which outlasts a restart of the
+  server. A line holds the command's name and version, the names of the
+  flags typed, the exit code and failure code, timings, which coding agent
+  ran the command, and keyed hashes of the session and of the command
+  line. It never holds the value of an argument. `countersign self usage`
+  reads the log back.
+  `COUNTERSIGN_USAGE_LOG=off` turns the log off.
 
 ## License
 
