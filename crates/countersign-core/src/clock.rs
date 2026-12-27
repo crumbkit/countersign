@@ -11,6 +11,10 @@ use std::time::Duration;
 use jiff::Timestamp;
 
 /// The wall-clock time now, read through crumbkit_clock.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "BASE-5: this module reads the time for every crate of countersign"
+)]
 #[must_use]
 pub fn now() -> Timestamp {
     crumbkit_clock::timestamp()

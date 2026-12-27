@@ -64,10 +64,6 @@ fn options() -> Result<Options, String> {
 }
 
 /// Replaces the requester key file with `key`, readable by the owner only.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the example writes the one file countersign keeps, the requester key"
-)]
 fn write_key(path: &Path, key: &SecretString) -> std::io::Result<()> {
     if let Some(folder) = path.parent() {
         std::fs::DirBuilder::new()
@@ -80,6 +76,10 @@ fn write_key(path: &Path, key: &SecretString) -> std::io::Result<()> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(error),
     }
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the example writes the one file countersign keeps, the requester key"
+    )]
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -176,13 +176,14 @@ async fn main() -> ExitCode {
         clippy::disallowed_methods,
         reason = "BASE-24: the example prints the setup code once on its terminal"
     )]
+    let shown = code.secret().expose_secret();
     say(&format!(
         "countersign listens on 127.0.0.1:{port} and [::1]:{port}, holding only a dummy credential.\n\
          Open {enrol} and enter this setup code within 10 minutes; it works once:\n\n    {code}\n\n\
          The requester key is in {key_file}.",
         port = options.port,
         enrol = app.enrol_link(),
-        code = code.secret().expose_secret(),
+        code = shown,
         key_file = options.key_file.display(),
     ));
     drop(code);

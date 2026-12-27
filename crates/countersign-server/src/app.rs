@@ -191,20 +191,21 @@ where
     /// # Errors
     ///
     /// [`ConfigRefused`] when two requesters share a key or an ID.
-    #[expect(
-        clippy::disallowed_types,
-        reason = "BASE-50: the app makes the nonce lock, and lock.rs takes it"
-    )]
     pub fn new(config: Config, backend: Backend<R, P, V, A>) -> Result<Self, ConfigRefused> {
         let credentials = backend.credentials.clone();
         let key_ids = key_ids(&config)?;
+        #[expect(
+            clippy::disallowed_types,
+            reason = "BASE-50: the app makes the nonce lock, and lock.rs takes it"
+        )]
+        let nonces = Mutex::new(Nonces::default());
         Ok(Self {
             inner: Arc::new(Inner {
                 config,
                 stores: backend,
                 credentials,
                 key_ids,
-                nonces: Mutex::new(Nonces::default()),
+                nonces,
             }),
         })
     }

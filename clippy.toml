@@ -50,6 +50,13 @@ disallowed-methods = [
     { path = "tokio::time::Instant::now", reason = "read the time through countersign-core's clock.rs, which reads crumbkit_clock (BASE-5)", allow-invalid = true },
     { path = "jiff::Timestamp::now", reason = "read the time through countersign-core's clock.rs, which reads crumbkit_clock (BASE-5)", allow-invalid = true },
     { path = "jiff::Zoned::now", reason = "read the time through countersign-core's clock.rs, which reads crumbkit_clock (BASE-5)", allow-invalid = true },
+    { path = "crumbkit_clock::now", reason = "read the time through countersign-core's clock.rs (BASE-5)", allow-invalid = true },
+    { path = "crumbkit_clock::wall", reason = "read the time through countersign-core's clock.rs (BASE-5)", allow-invalid = true },
+    { path = "crumbkit_clock::since", reason = "read the time through countersign-core's clock.rs (BASE-5)", allow-invalid = true },
+    { path = "crumbkit_clock::left", reason = "read the time through countersign-core's clock.rs (BASE-5)", allow-invalid = true },
+    { path = "crumbkit_clock::deadline_in", reason = "read the time through countersign-core's clock.rs (BASE-5)", allow-invalid = true },
+    { path = "crumbkit_clock::pause", reason = "read the time through countersign-core's clock.rs (BASE-5)", allow-invalid = true },
+    { path = "crumbkit_clock::timestamp", reason = "read the time through countersign-core's clock.rs (BASE-5)", allow-invalid = true },
     # BASE-5: the file system.
     { path = "std::fs::read", reason = "read the requester key through countersign-cli's key_file.rs" },
     { path = "std::fs::read_to_string", reason = "read the requester key through countersign-cli's key_file.rs" },

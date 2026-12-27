@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 #[expect(
     clippy::disallowed_types,
-    reason = "BASE-50: memory.rs names the lock that each store holds"
+    reason = "BASE-50: memory.rs holds each store's lock, and lock.rs takes it"
 )]
 use std::sync::Mutex;
 
@@ -84,15 +84,13 @@ impl RequestData {
 impl MemoryRequests {
     /// An empty store that applies `limits`.
     #[must_use]
-    #[expect(
-        clippy::disallowed_types,
-        reason = "BASE-50: this store holds its lock, and lock.rs takes it"
-    )]
     pub fn new(limits: Limits) -> Self {
-        Self {
-            limits,
-            data: Mutex::new(RequestData::default()),
-        }
+        #[expect(
+            clippy::disallowed_types,
+            reason = "BASE-50: this store holds its lock, and lock.rs takes it"
+        )]
+        let data = Mutex::new(RequestData::default());
+        Self { limits, data }
     }
 }
 
