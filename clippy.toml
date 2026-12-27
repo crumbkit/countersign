@@ -3,8 +3,9 @@
 # baseline/clippy/library.toml and baseline/clippy/service.toml), each
 # reason naming its owning module.
 #
-# - The clock: crumbkit_clock owns it, and crates/countersign-core/src/clock.rs
-#   reads the time through it and sleeps for every crate (BASE-5, BASE-11).
+# - The clock: crumbkit_clock owns it, and every crate reads the time through
+#   it (BASE-5). crates/countersign-core/src/clock.rs sleeps for every crate
+#   (BASE-11).
 # - Locks: crates/countersign-core/src/lock.rs takes every std::sync lock.
 #   memory.rs, the server's app.rs and the test-support store wrapper hold
 #   their locks under #[expect] (BASE-50).
@@ -44,19 +45,12 @@ disallowed-methods = [
     { path = "std::env::remove_var", reason = "build a snapshot in the test instead" },
     { path = "std::env::current_dir", reason = "read the directory from the snapshot" },
     { path = "std::env::set_current_dir", reason = "pass the directory to the operation instead" },
-    # BASE-5: the clock, owned by countersign-core's clock.rs.
-    { path = "std::time::Instant::now", reason = "read the time through countersign-core's clock.rs, which reads crumbkit_clock (BASE-5)" },
-    { path = "std::time::SystemTime::now", reason = "read the time through countersign-core's clock.rs, which reads crumbkit_clock (BASE-5)" },
-    { path = "tokio::time::Instant::now", reason = "read the time through countersign-core's clock.rs, which reads crumbkit_clock (BASE-5)", allow-invalid = true },
-    { path = "jiff::Timestamp::now", reason = "read the time through countersign-core's clock.rs, which reads crumbkit_clock (BASE-5)", allow-invalid = true },
-    { path = "jiff::Zoned::now", reason = "read the time through countersign-core's clock.rs, which reads crumbkit_clock (BASE-5)", allow-invalid = true },
-    { path = "crumbkit_clock::now", reason = "read the time through countersign-core's clock.rs (BASE-5)", allow-invalid = true },
-    { path = "crumbkit_clock::wall", reason = "read the time through countersign-core's clock.rs (BASE-5)", allow-invalid = true },
-    { path = "crumbkit_clock::since", reason = "read the time through countersign-core's clock.rs (BASE-5)", allow-invalid = true },
-    { path = "crumbkit_clock::left", reason = "read the time through countersign-core's clock.rs (BASE-5)", allow-invalid = true },
-    { path = "crumbkit_clock::deadline_in", reason = "read the time through countersign-core's clock.rs (BASE-5)", allow-invalid = true },
-    { path = "crumbkit_clock::pause", reason = "read the time through countersign-core's clock.rs (BASE-5)", allow-invalid = true },
-    { path = "crumbkit_clock::timestamp", reason = "read the time through countersign-core's clock.rs (BASE-5)", allow-invalid = true },
+    # BASE-5: the clock, owned by crumbkit_clock.
+    { path = "std::time::Instant::now", reason = "read the time through crumbkit_clock (BASE-5)" },
+    { path = "std::time::SystemTime::now", reason = "read the time through crumbkit_clock (BASE-5)" },
+    { path = "tokio::time::Instant::now", reason = "read the time through crumbkit_clock (BASE-5)", allow-invalid = true },
+    { path = "jiff::Timestamp::now", reason = "read the time through crumbkit_clock (BASE-5)", allow-invalid = true },
+    { path = "jiff::Zoned::now", reason = "read the time through crumbkit_clock (BASE-5)", allow-invalid = true },
     # BASE-5: the file system.
     { path = "std::fs::read", reason = "read the requester key through countersign-cli's key_file.rs" },
     { path = "std::fs::read_to_string", reason = "read the requester key through countersign-cli's key_file.rs" },

@@ -21,7 +21,6 @@ use countersign_contract::{
     MAC_HEADER, NONCE_HEADER, NewRequest, REQUESTER_HEADER, Release, RequestStatus, State,
     TIMESTAMP_HEADER,
 };
-use countersign_core::clock;
 use countersign_core::ids::{base64url, from_base64url, random};
 use countersign_core::memory::{DummyCredential, MemoryPasskeys, MemoryRequests};
 use countersign_core::proof;
@@ -145,7 +144,7 @@ impl Running {
             .header("origin", self.origin())
             .body(Bytes::from(body.to_string()))
             .unwrap();
-        let answer = self.app.handle(request, clock::now()).await;
+        let answer = self.app.handle(request, crumbkit_clock::timestamp()).await;
         let status = answer.status().as_u16();
         let bytes = answer.into_body().collect().await.unwrap().to_bytes();
         (
@@ -156,7 +155,11 @@ impl Running {
 
     /// Enrols a software passkey through the enrolment routes.
     async fn enrol(&self) -> SoftPasskey {
-        let code = self.app.issue_setup_code(clock::now()).await.unwrap();
+        let code = self
+            .app
+            .issue_setup_code(crumbkit_clock::timestamp())
+            .await
+            .unwrap();
         let code = code.secret().expose_secret().to_owned();
         let (status, begun) = self
             .browser("/enrol/begin", &serde_json::json!({"code": code}))
@@ -198,7 +201,7 @@ impl Running {
             .header("origin", self.origin())
             .body(Bytes::new())
             .unwrap();
-        let answer = self.app.handle(request, clock::now()).await;
+        let answer = self.app.handle(request, crumbkit_clock::timestamp()).await;
         assert_eq!(answer.status().as_u16(), 303);
     }
 }
@@ -541,7 +544,7 @@ fn fake_answer(
         link: link_of(id),
         state,
         credential: "COUNTERSIGN_DUMMY".to_owned(),
-        expires_at: clock::now(),
+        expires_at: crumbkit_clock::timestamp(),
         ends_at: None,
     };
     let (status, body) = if call.method == "POST" && call.path == "/api/requests" {
@@ -738,7 +741,7 @@ async fn an_answer_reflected_as_a_call_is_refused() {
     let running = Running::start().await;
     let path = "/api/requests/AAAAAAAAAAAAAAAAAAAAAA";
     let requester = proof::key_id(KEY.as_bytes());
-    let at = clock::now();
+    let at = crumbkit_clock::timestamp();
     let call = |nonce: [u8; proof::NONCE_BYTES], mac: &str| {
         http::Request::builder()
             .method(Method::GET)

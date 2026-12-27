@@ -19,7 +19,7 @@ use std::process::ExitCode;
 
 use countersign_core::ids::{base64url, random};
 use countersign_core::memory::{DummyCredential, MemoryPasskeys, MemoryRequests};
-use countersign_core::{Limits, RequesterId, clock};
+use countersign_core::{Limits, RequesterId};
 use countersign_passkey::PasskeyVerifier;
 use countersign_server::{App, Backend, Config, Listeners, Requester};
 use jiff::tz::TimeZone;
@@ -169,7 +169,7 @@ async fn main() -> ExitCode {
         Ok(app) => app,
         Err(error) => return fail(&error.to_string()),
     };
-    let Ok(code) = app.issue_setup_code(clock::now()).await else {
+    let Ok(code) = app.issue_setup_code(crumbkit_clock::timestamp()).await else {
         return fail("could not make a setup code");
     };
     #[expect(
