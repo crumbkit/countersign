@@ -516,6 +516,10 @@ async fn read_call(reader: &mut BufReader<tokio::net::TcpStream>) -> Option<Call
 }
 
 /// The answer of a fake server: its status, its body and its MAC.
+#[expect(
+    clippy::disallowed_types,
+    reason = "test code: the fake server's own lock and counter, which are not global state"
+)]
 fn fake_answer(
     fake: Fake,
     port: u16,
@@ -618,6 +622,10 @@ fn fake_answer(
 
 /// Starts a fake server on a free port of 127.0.0.1, and returns its port
 /// and its task, which the test aborts.
+#[expect(
+    clippy::disallowed_types,
+    reason = "test code: the fake server's own lock and counter, which are not global state"
+)]
 async fn fake_server(fake: Fake) -> (u16, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();

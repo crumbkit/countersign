@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 base64.workspace = true
 countersign-contract.workspace = true
+crumbkit-clock.workspace = true
 getrandom.workspace = true
 hmac.workspace = true
 hpke.workspace = true

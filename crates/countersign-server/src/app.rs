@@ -121,6 +121,10 @@ pub(crate) struct Inner<S> {
     /// of `config.requesters`, worked out once when the app is built.
     pub(crate) key_ids: Vec<String>,
     /// The nonces of each requester's recent proved tool calls.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "BASE-50: the app holds the nonce lock, and lock.rs takes it"
+    )]
     pub(crate) nonces: Mutex<Nonces>,
 }
 
@@ -150,6 +154,10 @@ pub enum ConfigRefused {
 fn key_ids(config: &Config) -> Result<Vec<String>, ConfigRefused> {
     let mut ids: Vec<String> = Vec::with_capacity(config.requesters.len());
     for requester in &config.requesters {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "BASE-24: app.rs names each requester key by its digest to refuse a shared key"
+        )]
         let id = key_id(requester.key.expose_secret().as_bytes());
         // Zipping with the names kept so far pairs each earlier requester
         // with its key's name.
@@ -183,6 +191,10 @@ where
     /// # Errors
     ///
     /// [`ConfigRefused`] when two requesters share a key or an ID.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "BASE-50: the app makes the nonce lock, and lock.rs takes it"
+    )]
     pub fn new(config: Config, backend: Backend<R, P, V, A>) -> Result<Self, ConfigRefused> {
         let credentials = backend.credentials.clone();
         let key_ids = key_ids(&config)?;

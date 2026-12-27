@@ -10,6 +10,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 /// whose writes under the lock are each one step calls this.
 #[expect(
     clippy::disallowed_methods,
+    clippy::disallowed_types,
     reason = "BASE-50: this module owns every lock; the stores write in one step after their checks"
 )]
 pub fn recovered<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

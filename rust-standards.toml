@@ -5,7 +5,7 @@
 # .github/workflows/ci.yml.
 
 schema = "rust-standards/adoption/v1"
-standards = { version = "draft", commit = "7ad4ffecb47e47e3f975d8434d66f67a6d9697f6" }
+standards = { version = "draft", commit = "1fe58c69de9a1fee729d7c88bf60efa4da86f328" }
 
 # countersign-contract, countersign-core and countersign-passkey are
 # libraries that the server and the command depend on. countersign-server is
@@ -19,15 +19,17 @@ profiles = ["base", "library", "service", "cli"]
 [[binding]]
 rule = "BASE-24"
 owners = [
-  "crates/countersign-core/src/memory.rs",
+  "crates/countersign-core/src/memory/dummy.rs",
   "crates/countersign-core/src/setup.rs",
+  "crates/countersign-server/src/app.rs",
   "crates/countersign-server/src/guard.rs",
+  "crates/countersign-server/src/tool.rs",
   "crates/countersign-server/examples/local.rs",
   "crates/countersign-cli/src/client.rs",
   "crates/countersign-cli/src/flow.rs",
 ]
-checks = ["review: `rg -l expose_secret crates --glob '!**/tests/**' --glob '!**/tests.rs'` lists exactly these owners"]
-note = "Every secret is held in a secrecy type whose Debug prints a placeholder: the dummy value, the setup code, the requester key and an opened release. memory.rs reads the dummy value to seal it to a request's key. setup.rs reads a setup code to digest it. guard.rs reads each requester key to compare it with the header in constant time. The example writes the requester key to its 0600 file and prints the setup code once on its terminal. client.rs puts the requester key in the header of each call. flow.rs reads the opened dummy value to print it, which the command does for the dummy credential only."
+checks = ["clippy disallowed_methods (clippy.toml), which each owner suppresses with #[expect] at its reads", "review: `rg -l expose_secret crates --glob '!**/tests/**' --glob '!**/tests.rs'` lists exactly these owners"]
+note = "Every secret is held in a secrecy type whose Debug prints a placeholder: the dummy value, the setup code, the requester key and an opened release. memory/dummy.rs reads the dummy value to seal it to a request's key. setup.rs reads a setup code to digest it. app.rs names each requester key by its digest, so a configuration whose requesters share a key is refused. guard.rs reads each requester key to check a call's MAC in constant time. tool.rs signs each answer with the requester key. The example writes the requester key to its 0600 file and prints the setup code once on its terminal. client.rs puts the requester key in the header of each call. flow.rs reads the opened dummy value to print it, which the command does for the dummy credential only."
 
 # SVC-12. countersign keeps every store in memory and calls no external
 # store or service.
@@ -41,7 +43,7 @@ note = "The stores are MemoryRequests and MemoryPasskeys in memory.rs, behind th
 rule = "BASE-5"
 owners = ["crates/countersign-core/src/clock.rs", "crates/countersign-cli/src/key_file.rs", "crates/countersign-cli/src/client.rs", "crates/countersign-server/src/listen.rs"]
 checks = ["clippy disallowed_methods and disallowed_macros (clippy.toml)"]
-note = "clock.rs reads the wall clock and sleeps for every crate. key_file.rs reads the one file that the command reads, the requester key, and the example writes it. client.rs owns the command's HTTP client and listen.rs binds the server's listeners. crumbkit's output owns the command's standard streams, apart from the one line with the approval link that flow.rs writes on standard error under #[expect] with a reason."
+note = "crumbkit_clock owns the clock. clock.rs reads the wall clock through it and sleeps for every crate. key_file.rs reads the one file that the command reads, the requester key, and the example writes it. client.rs owns the command's HTTP client and listen.rs binds the server's listeners. crumbkit's output owns the command's standard streams, apart from the one line with the approval link that flow.rs writes on standard error under #[expect] with a reason."
 
 [[binding]]
 rule = "BASE-6"
@@ -51,9 +53,9 @@ note = "countersign_cli::run reads XDG_STATE_HOME and HOME once into Environment
 
 [[binding]]
 rule = "BASE-50"
-owners = ["crates/countersign-core/src/lock.rs"]
-checks = ["clippy disallowed_methods (clippy.toml)"]
-note = "lock::recovered takes every std::sync lock. The in-memory stores make each change under the lock in one step, so a poisoned lock holds no half-made change."
+owners = ["crates/countersign-core/src/lock.rs", "crates/countersign-core/src/memory.rs", "crates/countersign-server/src/app.rs"]
+checks = ["clippy disallowed_methods and disallowed_types (clippy.toml)"]
+note = "lock::recovered takes every std::sync lock. memory.rs holds each in-memory store's lock and app.rs the nonce lock, each under #[expect]; the test-support store wrapper in testing/faulty.rs holds its own. The in-memory stores make each change under the lock in one step, so a poisoned lock holds no half-made change."
 
 [[binding]]
 rule = "SVC-1"
@@ -124,3 +126,11 @@ paths = ["crates/countersign-server/src/listen.rs"]
 owner = "the owner"
 reason = "Each log line names the request ID it concerns as a structured field, but the server opens no span for each HTTP request."
 correction = "Open a span with a per-connection ID in listen.rs's answer function."
+
+[[exception]]
+rule = "LIB-9"
+paths = ["crates/"]
+items = ["lint:clippy::exhaustive_structs", "lint:clippy::exhaustive_enums"]
+owner = "the owner"
+reason = "No countersign crate is published: every crate has publish = false, so every user of a public struct or enum is in this workspace, and a new field or variant breaks only code that the compiler shows in the same change. The two lints are off in the workspace lint table for this reason, and no type carries its own #[expect]."
+correction = "The change that first publishes a countersign crate marks that crate's public structs and enums #[non_exhaustive], gives each marked struct a constructor, sets both lints back to deny for it, and removes this exception for that crate."

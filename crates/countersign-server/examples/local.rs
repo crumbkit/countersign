@@ -66,7 +66,7 @@ fn options() -> Result<Options, String> {
 /// Replaces the requester key file with `key`, readable by the owner only.
 #[expect(
     clippy::disallowed_methods,
-    reason = "the example writes the one file countersign keeps, the requester key"
+    reason = "the example writes the one file countersign keeps, the requester key, and reads the key to write it (BASE-24)"
 )]
 fn write_key(path: &Path, key: &SecretString) -> std::io::Result<()> {
     if let Some(folder) = path.parent() {
@@ -167,6 +167,10 @@ async fn main() -> ExitCode {
     let Ok(code) = app.issue_setup_code(clock::now()).await else {
         return fail("could not make a setup code");
     };
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "BASE-24: the example prints the setup code once on its terminal"
+    )]
     say(&format!(
         "countersign listens on 127.0.0.1:{port} and [::1]:{port}, holding only a dummy credential.\n\
          Open {enrol} and enter this setup code within 10 minutes; it works once:\n\n    {code}\n\n\

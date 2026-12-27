@@ -1,22 +1,19 @@
-//! The one module of countersign that reads the clock and sleeps (BASE-5,
+//! The one module of countersign that reads the time and sleeps (BASE-5,
 //! BASE-11).
 //!
-//! clippy.toml refuses every other read of the time, so every crate of
-//! countersign reads it here. Code that a test must move through time takes
-//! `now` as an argument and leaves the reading to its caller.
+//! crumbkit_clock owns the clock, and clippy.toml refuses every other read
+//! of the time, so every crate of countersign reads it here, through
+//! crumbkit_clock. Code that a test must move through time takes `now` as an
+//! argument and leaves the reading to its caller.
 
 use std::time::Duration;
 
 use jiff::Timestamp;
 
-/// The wall-clock time now.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "BASE-5: this module owns every read of the wall clock"
-)]
+/// The wall-clock time now, read through crumbkit_clock.
 #[must_use]
 pub fn now() -> Timestamp {
-    Timestamp::now()
+    crumbkit_clock::timestamp()
 }
 
 /// Waits for `duration`, for a caller that polls a state it cannot be told

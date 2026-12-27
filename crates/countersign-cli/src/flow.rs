@@ -231,6 +231,10 @@ async fn receive(
 }
 
 /// Opens `release` with `key`, which only this process holds.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "BASE-24: flow.rs reads the opened dummy value to print it"
+)]
 fn open(
     key: &ReleaseKey,
     status: &RequestStatus,

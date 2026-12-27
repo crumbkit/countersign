@@ -111,10 +111,14 @@ pub(crate) fn proved<'c>(
         timestamp,
         body: request.body(),
     };
-    call.verify(requester.key.expose_secret().as_bytes(), &mac)
-        .then_some(Proved {
-            requester,
-            nonce,
-            timestamp,
-        })
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "BASE-24: guard.rs reads each requester key to check a call's MAC in constant time"
+    )]
+    let key = requester.key.expose_secret().as_bytes();
+    call.verify(key, &mac).then_some(Proved {
+        requester,
+        nonce,
+        timestamp,
+    })
 }

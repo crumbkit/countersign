@@ -39,6 +39,10 @@ pub(crate) struct Client {
 impl Client {
     /// A client of the server on `localhost:port` that signs with `key`.
     pub(crate) fn new(port: u16, key: &SecretString) -> Result<Self, CommandError> {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "BASE-24: client.rs names the requester key by its digest in each call"
+        )]
         let requester = proof::key_id(key.expose_secret().as_bytes());
         let http = reqwest::Client::builder()
             .no_proxy()
@@ -121,6 +125,10 @@ impl Client {
             reason: "the operating system gave no random bytes".to_owned(),
         })?;
         let timestamp = clock::now().as_second();
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "BASE-24: client.rs signs each call with the requester key"
+        )]
         let key = self.key.expose_secret().as_bytes();
         let mac = proof::Call {
             requester: &self.requester,

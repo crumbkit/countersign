@@ -418,6 +418,7 @@ dependencies = [
  "base64 0.23.1",
  "countersign-contract",
  "countersign-core",
+ "crumbkit-clock",
  "getrandom",
  "hmac",
  "hpke",
@@ -500,6 +501,15 @@ dependencies = [
  "schemars 1.2.3",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "crumbkit-clock"
+version = "0.9.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ea488c8be1febf2efe90023c9ee504d2aebcd34f4fc4c535e5be971b9f1ab198"
+dependencies = [
+ "jiff 1.1.1",
 ]
 
 [[package]]

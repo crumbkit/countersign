@@ -43,6 +43,10 @@ impl SetupCode {
 
     /// The digest that the store keeps in place of the code.
     #[must_use]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "BASE-24: setup.rs reads a setup code to digest it"
+    )]
     pub fn digest(&self) -> Digest {
         digest(self.0.expose_secret())
     }

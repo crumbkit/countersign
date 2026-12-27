@@ -8,6 +8,7 @@
 //! current state, and its audit entry is part of the same write. A
 //! [`VerifiedApproval`] comes only from [`approval::check`], so nothing can
 //! approve a request without a checked passkey.
+#![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
 
 pub mod approval;
 pub mod clock;

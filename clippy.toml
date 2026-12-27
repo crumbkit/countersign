@@ -2,8 +2,8 @@
 # profiles of the Rust standards (baseline/clippy/base.toml and
 # baseline/clippy/service.toml), each reason naming its owning module.
 #
-# - The clock: crates/countersign-core/src/clock.rs reads the time and
-#   sleeps for every crate (BASE-5, BASE-11).
+# - The clock: crumbkit_clock owns it, and crates/countersign-core/src/clock.rs
+#   reads the time through it and sleeps for every crate (BASE-5, BASE-11).
 # - Locks: crates/countersign-core/src/lock.rs takes every std::sync lock
 #   (BASE-50).
 # - Tasks: crates/countersign-server/src/tasks.rs spawns every task (SVC-1).
@@ -38,11 +38,11 @@ disallowed-methods = [
     { path = "std::env::current_dir", reason = "read the directory from the snapshot" },
     { path = "std::env::set_current_dir", reason = "pass the directory to the operation instead" },
     # BASE-5: the clock, owned by countersign-core's clock.rs.
-    { path = "std::time::Instant::now", reason = "countersign-core's clock.rs reads the time (BASE-5)" },
-    { path = "std::time::SystemTime::now", reason = "countersign-core's clock.rs reads the time (BASE-5)" },
-    { path = "tokio::time::Instant::now", reason = "countersign-core's clock.rs reads the time (BASE-5)", allow-invalid = true },
-    { path = "jiff::Timestamp::now", reason = "countersign-core's clock.rs reads the time (BASE-5)", allow-invalid = true },
-    { path = "jiff::Zoned::now", reason = "countersign-core's clock.rs reads the time (BASE-5)", allow-invalid = true },
+    { path = "std::time::Instant::now", reason = "read the time through countersign-core's clock.rs, which reads crumbkit_clock (BASE-5)" },
+    { path = "std::time::SystemTime::now", reason = "read the time through countersign-core's clock.rs, which reads crumbkit_clock (BASE-5)" },
+    { path = "tokio::time::Instant::now", reason = "read the time through countersign-core's clock.rs, which reads crumbkit_clock (BASE-5)", allow-invalid = true },
+    { path = "jiff::Timestamp::now", reason = "read the time through countersign-core's clock.rs, which reads crumbkit_clock (BASE-5)", allow-invalid = true },
+    { path = "jiff::Zoned::now", reason = "read the time through countersign-core's clock.rs, which reads crumbkit_clock (BASE-5)", allow-invalid = true },
     # BASE-5: the file system.
     { path = "std::fs::read", reason = "read the requester key through countersign-cli's key_file.rs" },
     { path = "std::fs::read_to_string", reason = "read the requester key through countersign-cli's key_file.rs" },
@@ -86,11 +86,36 @@ disallowed-methods = [
     { path = "std::sync::PoisonError::into_inner", reason = "countersign-core's lock.rs takes every std::sync lock (BASE-50)" },
     { path = "std::sync::RwLock::read", reason = "countersign-core's lock.rs takes every std::sync lock (BASE-50)" },
     { path = "std::sync::RwLock::write", reason = "countersign-core's lock.rs takes every std::sync lock (BASE-50)" },
+    # BASE-24: the files that rust-standards.toml's BASE-24 binding lists
+    # read a secret, each under #[expect].
+    { path = "secrecy::ExposeSecret::expose_secret", reason = "read a secret only in the files the map's BASE-24 binding lists" },
+    { path = "secrecy::ExposeSecretMut::expose_secret_mut", reason = "read a secret only in the files the map's BASE-24 binding lists", allow-invalid = true },
+    # SVC-8: the bounded-queue clause.
+    { path = "std::sync::mpsc::channel", reason = "use std::sync::mpsc::sync_channel, which is bounded" },
+    { path = "tokio::sync::mpsc::unbounded_channel", reason = "use tokio::sync::mpsc::channel, which is bounded", allow-invalid = true },
 ]
 
 # SVC-12: countersign keeps its stores in memory and calls no external
 # service, so no client type is listed.
-disallowed-types = []
+disallowed-types = [
+    # BASE-50: the module that holds each lock names it under #[expect], and
+    # countersign-core's lock.rs takes it.
+    { path = "std::sync::Mutex", reason = "hold a lock only in its owning module (BASE-50)" },
+    { path = "std::sync::RwLock", reason = "hold a lock only in its owning module (BASE-50)" },
+    # LIB-8: a library keeps no global state.
+    { path = "std::sync::atomic::AtomicBool", reason = "a library keeps no global state (LIB-8)" },
+    { path = "std::sync::atomic::AtomicI8", reason = "a library keeps no global state (LIB-8)" },
+    { path = "std::sync::atomic::AtomicI16", reason = "a library keeps no global state (LIB-8)" },
+    { path = "std::sync::atomic::AtomicI32", reason = "a library keeps no global state (LIB-8)" },
+    { path = "std::sync::atomic::AtomicI64", reason = "a library keeps no global state (LIB-8)" },
+    { path = "std::sync::atomic::AtomicIsize", reason = "a library keeps no global state (LIB-8)" },
+    { path = "std::sync::atomic::AtomicU8", reason = "a library keeps no global state (LIB-8)" },
+    { path = "std::sync::atomic::AtomicU16", reason = "a library keeps no global state (LIB-8)" },
+    { path = "std::sync::atomic::AtomicU32", reason = "a library keeps no global state (LIB-8)" },
+    { path = "std::sync::atomic::AtomicU64", reason = "a library keeps no global state (LIB-8)" },
+    { path = "std::sync::atomic::AtomicUsize", reason = "a library keeps no global state (LIB-8)" },
+    { path = "std::sync::atomic::AtomicPtr", reason = "a library keeps no global state (LIB-8)" },
+]
 
 # BASE-5: the standard-stream macros. BASE-7: countersign's only error crate
 # is thiserror, which has no untyped-error macro.
@@ -99,4 +124,13 @@ disallowed-macros = [
     { path = "std::eprintln", reason = "write through crumbkit's output, or log through tracing" },
     { path = "std::print", reason = "write through crumbkit's output" },
     { path = "std::eprint", reason = "write through crumbkit's output, or log through tracing" },
+    # LIB-8: a library keeps no global state.
+    { path = "std::thread_local", reason = "a library keeps no global state (LIB-8)" },
+    # SVC-9: log through tracing.
+    { path = "log::trace", reason = "log through tracing, with each value as a field", allow-invalid = true },
+    { path = "log::debug", reason = "log through tracing, with each value as a field", allow-invalid = true },
+    { path = "log::info", reason = "log through tracing, with each value as a field", allow-invalid = true },
+    { path = "log::warn", reason = "log through tracing, with each value as a field", allow-invalid = true },
+    { path = "log::error", reason = "log through tracing, with each value as a field", allow-invalid = true },
+    { path = "log::log", reason = "log through tracing, with each value as a field", allow-invalid = true },
 ]

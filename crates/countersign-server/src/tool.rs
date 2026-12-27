@@ -27,6 +27,9 @@ use crate::guard::{self, Origin};
 use crate::nonces::Admission;
 use crate::problem::{self, Refusal};
 
+mod text;
+use text::hidden_text;
+
 /// The longest purpose and session the server keeps, in characters.
 const MAX_TEXT: usize = 500;
 
@@ -53,6 +56,10 @@ pub(crate) async fn route<S: Stores>(
         return problem::REQUESTER.json();
     };
     let requester = proved.requester;
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "BASE-24: tool.rs signs each answer with the requester key"
+    )]
     let key = requester.key.expose_secret().as_bytes();
     let admission = lock::recovered(&app.inner().nonces).admit(
         &requester.id,
@@ -170,34 +177,6 @@ pub(crate) fn unavailable(error: StoreError) -> Refusal {
     match error {
         StoreError::Unknown => problem::UNKNOWN,
         StoreError::Unavailable | _ => problem::UNAVAILABLE,
-    }
-}
-
-/// Whether `code` is a format character, which a page shows as nothing or
-/// uses to reorder the text around it.
-const fn is_hidden(code: u32) -> bool {
-    matches!(
-        code,
-        0x00AD
-            | 0x061C
-            | 0x180E
-            | 0x200B..=0x200F
-            | 0x202A..=0x202E
-            | 0x2060..=0x206F
-            | 0xFEFF
-            | 0xFFF9..=0xFFFB
-            | 0xE0000..=0xE007F
-    )
-}
-
-/// The refusal of a `field` that holds a format character, which names
-/// the first one.
-fn hidden_text(field: &str, text: &str) -> Result<(), Refusal> {
-    match text.chars().map(u32::from).find(|code| is_hidden(*code)) {
-        Some(code) => Err(problem::HIDDEN_TEXT.saying(format!(
-            "the {field} holds U+{code:04X}, a character that the page would not show; send it without that character"
-        ))),
-        None => Ok(()),
     }
 }
 
