@@ -4,8 +4,8 @@
 # reason naming its owning module.
 #
 # - The clock: crumbkit_clock owns it, and every crate that reads the time
-#   reads it through crumbkit_clock (BASE-5). crates/countersign-core/src/clock.rs sleeps for every crate
-#   (BASE-11).
+#   reads it through crumbkit_clock (BASE-5).
+#   crates/countersign-core/src/clock.rs sleeps for every crate (BASE-11).
 # - Locks: crates/countersign-core/src/lock.rs takes every std::sync lock.
 #   memory.rs, the server's app.rs and the test-support store wrapper hold
 #   their locks under #[expect] (BASE-50).
