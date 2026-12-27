@@ -54,10 +54,6 @@ struct Running {
 }
 
 impl Running {
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the test owns its server task and joins it in stop"
-    )]
     async fn start() -> Self {
         let listeners = Listeners::bind(0).unwrap();
         let port = listeners.port();
@@ -223,10 +219,6 @@ struct Asked {
 
 /// Reads the first line of the child's stderr, which names the link, and
 /// keeps reading the rest so the child never blocks on a full pipe.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test reads the child's stderr in a task it joins"
-)]
 async fn asked(mut child: Child) -> Asked {
     let stderr = child.stderr.take().unwrap();
     let mut lines = BufReader::new(stderr).lines();
@@ -305,10 +297,6 @@ const ASK: &[&str] = &[
 ];
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test reads the usage log that the runs wrote"
-)]
 async fn request_prints_the_dummy_value_once_the_owner_approves_with_a_passkey() {
     let running = Running::start().await;
     let mut authenticator = running.enrol().await;
@@ -376,10 +364,6 @@ async fn withdraw_ends_a_pending_request_and_request_then_fails_as_withdrawn() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test replaces the key file with a wrong key"
-)]
 async fn a_key_file_that_this_server_did_not_write_is_reported() {
     let running = Running::start().await;
     std::fs::write(running.key_file(), "another-key").unwrap();
@@ -417,10 +401,6 @@ async fn a_credential_other_than_the_dummy_is_refused_before_any_call() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test writes a key file for a server that has stopped"
-)]
 async fn a_stopped_server_is_reported_as_unreachable() {
     let running = Running::start().await;
     let port = running.port;
@@ -637,10 +617,6 @@ fn fake_answer(
 
 /// Starts a fake server on a free port of 127.0.0.1, and returns its port
 /// and its task, which the test aborts.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test owns the fake server's tasks and aborts them when it ends"
-)]
 async fn fake_server(fake: Fake) -> (u16, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -672,10 +648,6 @@ async fn fake_server(fake: Fake) -> (u16, tokio::task::JoinHandle<()>) {
 }
 
 /// Runs `request` against a fake server, and returns what it printed.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test writes the key file that the command reads"
-)]
 async fn request_from(fake: Fake) -> Printed {
     let (port, task) = fake_server(fake).await;
     let folder = tempfile::tempdir().unwrap();

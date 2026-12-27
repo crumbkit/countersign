@@ -20,10 +20,6 @@ fn countersign(state: &std::path::Path, args: &[&str]) -> Output {
 }
 
 #[test]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test reads the usage log that the runs wrote"
-)]
 fn each_run_appends_one_line_that_self_runs_export_prints() {
     let folder = tempfile::tempdir().unwrap();
     let log = folder.path();

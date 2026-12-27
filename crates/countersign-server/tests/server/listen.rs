@@ -7,10 +7,6 @@ use countersign_server::Listeners;
 
 use super::harness::Server;
 
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test holds a port, as another program would"
-)]
 fn hold(address: SocketAddr) -> std::net::TcpListener {
     std::net::TcpListener::bind(address).unwrap()
 }
@@ -54,10 +50,6 @@ fn it_refuses_to_start_when_the_ipv6_loopback_is_taken() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test owns the serving task and joins it"
-)]
 async fn serve_answers_on_both_addresses_and_returns_at_shutdown() {
     let listeners = Listeners::bind(0).unwrap();
     let addresses = listeners.addresses();
@@ -82,7 +74,6 @@ async fn serve_answers_on_both_addresses_and_returns_at_shutdown() {
 /// Sends `GET /enrol` to `address` with the `Host` of `port`.
 async fn get(address: SocketAddr, port: u16) -> String {
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-    #[expect(clippy::disallowed_methods, reason = "the test is the client")]
     let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
     let request =
         format!("GET /enrol HTTP/1.1\r\nhost: localhost:{port}\r\nconnection: close\r\n\r\n");

@@ -28,10 +28,6 @@ fn the_default_key_file_is_under_the_state_directory() {
 }
 
 #[test]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test writes the key file that the server would write"
-)]
 fn a_key_file_is_read_without_its_line_break() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("requester-key");
@@ -41,10 +37,6 @@ fn a_key_file_is_read_without_its_line_break() {
 }
 
 #[test]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test writes an oversized key file"
-)]
 fn a_missing_or_oversized_key_file_and_no_state_directory_are_refused() {
     let folder = tempfile::tempdir().unwrap();
     let missing = folder.path().join("missing");
