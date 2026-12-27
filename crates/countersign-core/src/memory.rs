@@ -4,12 +4,12 @@
 //! Each store keeps its data under one lock. Every operation checks first
 //! and then writes in one step, so a write is a conditional write on the
 //! current state, and its audit entry is part of it.
-#![expect(
-    clippy::disallowed_types,
-    reason = "BASE-50: this module holds each store's lock, and lock.rs takes it"
-)]
 
 use std::collections::HashMap;
+#[expect(
+    clippy::disallowed_types,
+    reason = "BASE-50: memory.rs names the lock that each store holds"
+)]
 use std::sync::Mutex;
 
 use jiff::Timestamp;
@@ -34,6 +34,10 @@ pub use dummy::DummyCredential;
 #[derive(Debug)]
 pub struct MemoryRequests {
     limits: Limits,
+    #[expect(
+        clippy::disallowed_types,
+        reason = "BASE-50: this store holds its lock, and lock.rs takes it"
+    )]
     data: Mutex<RequestData>,
 }
 
@@ -80,6 +84,10 @@ impl RequestData {
 impl MemoryRequests {
     /// An empty store that applies `limits`.
     #[must_use]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "BASE-50: this store holds its lock, and lock.rs takes it"
+    )]
     pub fn new(limits: Limits) -> Self {
         Self {
             limits,
@@ -264,6 +272,10 @@ impl Requests for MemoryRequests {
 /// memory.
 #[derive(Debug, Default)]
 pub struct MemoryPasskeys {
+    #[expect(
+        clippy::disallowed_types,
+        reason = "BASE-50: this store holds its lock, and lock.rs takes it"
+    )]
     data: Mutex<PasskeyData>,
 }
 

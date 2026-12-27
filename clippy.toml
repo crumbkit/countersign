@@ -1,11 +1,17 @@
-# countersign's clippy configuration: the entries of the base and service
-# profiles of the Rust standards (baseline/clippy/base.toml and
-# baseline/clippy/service.toml), each reason naming its owning module.
+# countersign's clippy configuration: the entries of the base, library and
+# service profiles of the Rust standards (baseline/clippy/base.toml,
+# baseline/clippy/library.toml and baseline/clippy/service.toml), each
+# reason naming its owning module.
 #
 # - The clock: crumbkit_clock owns it, and crates/countersign-core/src/clock.rs
 #   reads the time through it and sleeps for every crate (BASE-5, BASE-11).
-# - Locks: crates/countersign-core/src/lock.rs takes every std::sync lock
-#   (BASE-50).
+# - Locks: crates/countersign-core/src/lock.rs takes every std::sync lock.
+#   memory.rs, the server's app.rs and the test-support store wrapper hold
+#   their locks under #[expect] (BASE-50).
+# - Secrets: only the files that rust-standards.toml's BASE-24 binding lists
+#   read a secret, each under #[expect] (BASE-24).
+# - Global state: the libraries keep none; the stand-in verifier behind the
+#   `testing` feature owns its two flags under #[expect] (LIB-8).
 # - Tasks: crates/countersign-server/src/tasks.rs spawns every task (SVC-1).
 # - Files: crates/countersign-cli/src/key_file.rs reads the requester key,
 #   and the example crates/countersign-server/examples/local.rs writes it,
@@ -14,9 +20,10 @@
 #   and crates/countersign-server/src/listen.rs binds the listeners.
 # - The standard streams: crumbkit's output owns those of the countersign
 #   command; the example writes its setup code and log under #[expect].
-# - Test code: each crate root whose tests call these methods allows
-#   disallowed_methods under cfg(test) only (BASE-5). The test-support
-#   suites behind countersign-core's `testing` feature keep their #[expect].
+# - Test code: each crate root or test module file whose tests call these
+#   methods allows disallowed_methods in test code only (BASE-5). The
+#   test-support suites behind countersign-core's `testing` feature keep
+#   their #[expect].
 
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
@@ -88,7 +95,7 @@ disallowed-methods = [
     { path = "std::sync::RwLock::write", reason = "countersign-core's lock.rs takes every std::sync lock (BASE-50)" },
     # BASE-24: the files that rust-standards.toml's BASE-24 binding lists
     # read a secret, each under #[expect].
-    { path = "secrecy::ExposeSecret::expose_secret", reason = "read a secret only in the files the map's BASE-24 binding lists" },
+    { path = "secrecy::ExposeSecret::expose_secret", reason = "read a secret only in the files the map's BASE-24 binding lists", allow-invalid = true },
     { path = "secrecy::ExposeSecretMut::expose_secret_mut", reason = "read a secret only in the files the map's BASE-24 binding lists", allow-invalid = true },
     # SVC-8: the bounded-queue clause.
     { path = "std::sync::mpsc::channel", reason = "use std::sync::mpsc::sync_channel, which is bounded" },

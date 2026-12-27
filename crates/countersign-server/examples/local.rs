@@ -66,7 +66,7 @@ fn options() -> Result<Options, String> {
 /// Replaces the requester key file with `key`, readable by the owner only.
 #[expect(
     clippy::disallowed_methods,
-    reason = "the example writes the one file countersign keeps, the requester key, and reads the key to write it (BASE-24)"
+    reason = "the example writes the one file countersign keeps, the requester key"
 )]
 fn write_key(path: &Path, key: &SecretString) -> std::io::Result<()> {
     if let Some(folder) = path.parent() {
@@ -85,7 +85,12 @@ fn write_key(path: &Path, key: &SecretString) -> std::io::Result<()> {
         .create_new(true)
         .mode(0o600)
         .open(path)?;
-    file.write_all(key.expose_secret().as_bytes())?;
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "BASE-24: the example reads the requester key to write it to its 0600 file"
+    )]
+    let bytes = key.expose_secret().as_bytes();
+    file.write_all(bytes)?;
     file.sync_all()
 }
 

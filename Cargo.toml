@@ -91,7 +91,8 @@ tracing-subscriber = { version = "0.3.20", default-features = false, features = 
 
 # The countersign command.
 clap = { version = "4.5.53", default-features = false, features = ["derive", "error-context", "help", "std", "suggestions", "usage"] }
-# Parses, prints and checks the countersign command's output (crumbkit's standard).
+# Parses the countersign command's arguments and prints its results, as
+# crumbkit's standard asks.
 crumbkit = { version = "=0.9.5", features = ["derive"] }
 # The usage log and the `self` reports of the countersign command.
 crumbkit-usage = "=0.9.5"

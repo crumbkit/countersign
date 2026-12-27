@@ -231,10 +231,6 @@ async fn receive(
 }
 
 /// Opens `release` with `key`, which only this process holds.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "BASE-24: flow.rs reads the opened dummy value to print it"
-)]
 fn open(
     key: &ReleaseKey,
     status: &RequestStatus,
@@ -252,7 +248,12 @@ fn open(
         ciphertext: from_base64url(&release.ciphertext).ok_or_else(unopenable)?,
     };
     let value = key.open(&id, &sealed).map_err(|_| unopenable())?;
-    String::from_utf8(value.expose_secret().to_vec()).map_err(|_| unopenable())
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "BASE-24: flow.rs reads the opened dummy value to print it"
+    )]
+    let bytes = value.expose_secret().to_vec();
+    String::from_utf8(bytes).map_err(|_| unopenable())
 }
 
 /// Waits until the request is no longer pending, and returns its state.

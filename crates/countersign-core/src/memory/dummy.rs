@@ -47,19 +47,15 @@ impl DummyCredential {
 }
 
 impl Action for DummyCredential {
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "BASE-24: dummy.rs reads the dummy value to seal it to the request's key"
-    )]
     async fn perform(&self, request: &Request) -> Result<SealedRelease, ActionError> {
         if request.asked.credential != self.name {
             return Err(ActionError::UnknownCredential);
         }
-        release::seal(
-            &request.asked.public_key,
-            &request.id,
-            self.value.expose_secret().as_bytes(),
-        )
-        .map_err(|_| ActionError::Seal)
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "BASE-24: dummy.rs reads the dummy value to seal it to the request's key"
+        )]
+        let value = self.value.expose_secret().as_bytes();
+        release::seal(&request.asked.public_key, &request.id, value).map_err(|_| ActionError::Seal)
     }
 }

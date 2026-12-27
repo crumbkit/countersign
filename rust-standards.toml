@@ -53,7 +53,7 @@ note = "countersign_cli::run reads XDG_STATE_HOME and HOME once into Environment
 
 [[binding]]
 rule = "BASE-50"
-owners = ["crates/countersign-core/src/lock.rs", "crates/countersign-core/src/memory.rs", "crates/countersign-server/src/app.rs"]
+owners = ["crates/countersign-core/src/lock.rs", "crates/countersign-core/src/memory.rs", "crates/countersign-server/src/app.rs", "crates/countersign-core/src/testing/faulty.rs"]
 checks = ["clippy disallowed_methods and disallowed_types (clippy.toml)"]
 note = "lock::recovered takes every std::sync lock. memory.rs holds each in-memory store's lock and app.rs the nonce lock, each under #[expect]; the test-support store wrapper in testing/faulty.rs holds its own. The in-memory stores make each change under the lock in one step, so a poisoned lock holds no half-made change."
 
