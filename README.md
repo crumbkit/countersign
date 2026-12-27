@@ -107,9 +107,11 @@ commands list` lists every command.
 - The countersign command appends one line for each run to a usage log,
   `$XDG_STATE_HOME/countersign/usage.jsonl` or
   `~/.local/state/countersign/usage.jsonl`, which outlasts a restart of the
-  server. A line holds the command's name, the flags typed, the exit code,
-  timings and keyed hashes of the session and of the command line, and
-  never a value. `countersign self usage` reads the log back.
+  server. A line holds the command's name and version, the names of the
+  flags typed, the exit code and failure code, timings, which coding agent
+  ran the command, and keyed hashes of the session and of the command
+  line. It never holds the value of an argument. `countersign self usage`
+  reads the log back.
   `COUNTERSIGN_USAGE_LOG=off` turns the log off.
 
 ## License

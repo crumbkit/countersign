@@ -16,9 +16,9 @@ pub struct SetupCode(SecretString);
 impl SetupCode {
     /// Returns a new code of 16 letters in four groups, which holds about
     /// 78.5 random bits. Each letter is one random byte modulo 30, so 16 of
-    /// the letters come up with chance 9/256 and 14 with chance 8/256. That
-    /// gives each letter 4.904 bits of Shannon entropy, and the code
-    /// 16 x 4.904 = 78.47 bits.
+    /// the 30 letters of the alphabet come up with chance 9/256 and the
+    /// other 14 with chance 8/256. That gives each letter 4.9044 bits of
+    /// Shannon entropy, and the code 16 x 4.9044 = 78.47 bits.
     ///
     /// # Errors
     ///
