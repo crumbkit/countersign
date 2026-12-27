@@ -3,7 +3,7 @@
 # version that countersign-cli names and that version's release tag commit.
 
 schema = "crumbkit/adoption/v1"
-standards = { version = "0.9.2", commit = "4cc0ece547e1e26ca53d204e1b5733aa7c92192d" }
+standards = { version = "0.9.5", commit = "1c53251cd75284f4e2da3444e0b567f230724d30" }
 
 # crates/countersign-cli/Cargo.toml names crumbkit and crumbkit-usage, and
 # crumbkit-test as a dev-dependency, which the crumbkit profile covers.
