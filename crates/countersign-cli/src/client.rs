@@ -11,7 +11,6 @@ use countersign_contract::{
     MAC_HEADER, NONCE_HEADER, NewRequest, Problem, REQUESTER_HEADER, Release, RequestStatus,
     TIMESTAMP_HEADER,
 };
-use countersign_core::clock;
 use countersign_core::ids::{base64url, from_base64url, random};
 use countersign_core::proof::{self, NONCE_BYTES};
 use reqwest::{Method, StatusCode};
@@ -39,6 +38,10 @@ pub(crate) struct Client {
 impl Client {
     /// A client of the server on `localhost:port` that signs with `key`.
     pub(crate) fn new(port: u16, key: &SecretString) -> Result<Self, CommandError> {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "BASE-24: client.rs names the requester key by its digest in each call"
+        )]
         let requester = proof::key_id(key.expose_secret().as_bytes());
         let http = reqwest::Client::builder()
             .no_proxy()
@@ -120,7 +123,11 @@ impl Client {
         let nonce: [u8; NONCE_BYTES] = random().map_err(|_| CommandError::Unexpected {
             reason: "the operating system gave no random bytes".to_owned(),
         })?;
-        let timestamp = clock::now().as_second();
+        let timestamp = crumbkit_clock::timestamp().as_second();
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "BASE-24: client.rs signs each call with the requester key"
+        )]
         let key = self.key.expose_secret().as_bytes();
         let mac = proof::Call {
             requester: &self.requester,

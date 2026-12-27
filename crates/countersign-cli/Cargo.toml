@@ -21,6 +21,7 @@ countersign-core.workspace = true
 # with crumbkit, and keeps a usage log with crumbkit-usage.
 crumbkit.workspace = true
 crumbkit-usage.workspace = true
+crumbkit-clock.workspace = true
 jiff.workspace = true
 # The HTTP client, for http://localhost only.
 reqwest.workspace = true

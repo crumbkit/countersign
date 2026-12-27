@@ -1,11 +1,18 @@
-# countersign's clippy configuration: the entries of the base and service
-# profiles of the Rust standards (baseline/clippy/base.toml and
-# baseline/clippy/service.toml), each reason naming its owning module.
+# countersign's clippy configuration: the entries of the base, library and
+# service profiles of the Rust standards (baseline/clippy/base.toml,
+# baseline/clippy/library.toml and baseline/clippy/service.toml), each
+# reason naming its owning module.
 #
-# - The clock: crates/countersign-core/src/clock.rs reads the time and
-#   sleeps for every crate (BASE-5, BASE-11).
-# - Locks: crates/countersign-core/src/lock.rs takes every std::sync lock
-#   (BASE-50).
+# - The clock: crumbkit_clock owns it, and every crate that reads the time
+#   reads it through crumbkit_clock (BASE-5).
+#   crates/countersign-core/src/clock.rs sleeps for every crate (BASE-11).
+# - Locks: crates/countersign-core/src/lock.rs takes every std::sync lock.
+#   memory.rs, the server's app.rs and the test-support store wrapper hold
+#   their locks under #[expect] (BASE-50).
+# - Secrets: only the files that rust-standards.toml's BASE-24 binding lists
+#   read a secret, each under #[expect] (BASE-24).
+# - Global state: the libraries keep none; the stand-in verifier behind the
+#   `testing` feature owns its two flags under #[expect] (LIB-8).
 # - Tasks: crates/countersign-server/src/tasks.rs spawns every task (SVC-1).
 # - Files: crates/countersign-cli/src/key_file.rs reads the requester key,
 #   and the example crates/countersign-server/examples/local.rs writes it,
@@ -14,9 +21,10 @@
 #   and crates/countersign-server/src/listen.rs binds the listeners.
 # - The standard streams: crumbkit's output owns those of the countersign
 #   command; the example writes its setup code and log under #[expect].
-# - Test code: each crate root whose tests call these methods allows
-#   disallowed_methods under cfg(test) only (BASE-5). The test-support
-#   suites behind countersign-core's `testing` feature keep their #[expect].
+# - Test code: each crate root or test module file whose tests call these
+#   methods allows disallowed_methods in test code only (BASE-5). The
+#   test-support suites behind countersign-core's `testing` feature keep
+#   their #[expect].
 
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
@@ -37,12 +45,12 @@ disallowed-methods = [
     { path = "std::env::remove_var", reason = "build a snapshot in the test instead" },
     { path = "std::env::current_dir", reason = "read the directory from the snapshot" },
     { path = "std::env::set_current_dir", reason = "pass the directory to the operation instead" },
-    # BASE-5: the clock, owned by countersign-core's clock.rs.
-    { path = "std::time::Instant::now", reason = "countersign-core's clock.rs reads the time (BASE-5)" },
-    { path = "std::time::SystemTime::now", reason = "countersign-core's clock.rs reads the time (BASE-5)" },
-    { path = "tokio::time::Instant::now", reason = "countersign-core's clock.rs reads the time (BASE-5)", allow-invalid = true },
-    { path = "jiff::Timestamp::now", reason = "countersign-core's clock.rs reads the time (BASE-5)", allow-invalid = true },
-    { path = "jiff::Zoned::now", reason = "countersign-core's clock.rs reads the time (BASE-5)", allow-invalid = true },
+    # BASE-5: the clock, owned by crumbkit_clock.
+    { path = "std::time::Instant::now", reason = "read the time through crumbkit_clock (BASE-5)" },
+    { path = "std::time::SystemTime::now", reason = "read the time through crumbkit_clock (BASE-5)" },
+    { path = "tokio::time::Instant::now", reason = "read the time through crumbkit_clock (BASE-5)", allow-invalid = true },
+    { path = "jiff::Timestamp::now", reason = "read the time through crumbkit_clock (BASE-5)", allow-invalid = true },
+    { path = "jiff::Zoned::now", reason = "read the time through crumbkit_clock (BASE-5)", allow-invalid = true },
     # BASE-5: the file system.
     { path = "std::fs::read", reason = "read the requester key through countersign-cli's key_file.rs" },
     { path = "std::fs::read_to_string", reason = "read the requester key through countersign-cli's key_file.rs" },
@@ -74,6 +82,7 @@ disallowed-methods = [
     # BASE-11
     { path = "std::thread::sleep", reason = "wait for an observable signal, or sleep in countersign-core's clock.rs" },
     { path = "tokio::time::sleep", reason = "wait for an observable signal, or sleep in countersign-core's clock.rs", allow-invalid = true },
+    { path = "crumbkit_clock::pause", reason = "wait for an observable signal, or sleep in countersign-core's clock.rs", allow-invalid = true },
     # SVC-1: countersign-server's tasks.rs spawns every task and owns it.
     { path = "std::thread::spawn", reason = "spawn through countersign-server's tasks.rs, which joins or aborts" },
     { path = "tokio::spawn", reason = "spawn through countersign-server's tasks.rs, which joins or aborts", allow-invalid = true },
@@ -86,11 +95,36 @@ disallowed-methods = [
     { path = "std::sync::PoisonError::into_inner", reason = "countersign-core's lock.rs takes every std::sync lock (BASE-50)" },
     { path = "std::sync::RwLock::read", reason = "countersign-core's lock.rs takes every std::sync lock (BASE-50)" },
     { path = "std::sync::RwLock::write", reason = "countersign-core's lock.rs takes every std::sync lock (BASE-50)" },
+    # BASE-24: the files that rust-standards.toml's BASE-24 binding lists
+    # read a secret, each under #[expect].
+    { path = "secrecy::ExposeSecret::expose_secret", reason = "read a secret only in the files the map's BASE-24 binding lists", allow-invalid = true },
+    { path = "secrecy::ExposeSecretMut::expose_secret_mut", reason = "read a secret only in the files the map's BASE-24 binding lists", allow-invalid = true },
+    # SVC-8: the bounded-queue clause.
+    { path = "std::sync::mpsc::channel", reason = "use std::sync::mpsc::sync_channel, which is bounded" },
+    { path = "tokio::sync::mpsc::unbounded_channel", reason = "use tokio::sync::mpsc::channel, which is bounded", allow-invalid = true },
 ]
 
 # SVC-12: countersign keeps its stores in memory and calls no external
 # service, so no client type is listed.
-disallowed-types = []
+disallowed-types = [
+    # BASE-50: the module that holds each lock names it under #[expect], and
+    # countersign-core's lock.rs takes it.
+    { path = "std::sync::Mutex", reason = "hold a lock only in its owning module (BASE-50)" },
+    { path = "std::sync::RwLock", reason = "hold a lock only in its owning module (BASE-50)" },
+    # LIB-8: a library keeps no global state.
+    { path = "std::sync::atomic::AtomicBool", reason = "a library keeps no global state (LIB-8)" },
+    { path = "std::sync::atomic::AtomicI8", reason = "a library keeps no global state (LIB-8)" },
+    { path = "std::sync::atomic::AtomicI16", reason = "a library keeps no global state (LIB-8)" },
+    { path = "std::sync::atomic::AtomicI32", reason = "a library keeps no global state (LIB-8)" },
+    { path = "std::sync::atomic::AtomicI64", reason = "a library keeps no global state (LIB-8)" },
+    { path = "std::sync::atomic::AtomicIsize", reason = "a library keeps no global state (LIB-8)" },
+    { path = "std::sync::atomic::AtomicU8", reason = "a library keeps no global state (LIB-8)" },
+    { path = "std::sync::atomic::AtomicU16", reason = "a library keeps no global state (LIB-8)" },
+    { path = "std::sync::atomic::AtomicU32", reason = "a library keeps no global state (LIB-8)" },
+    { path = "std::sync::atomic::AtomicU64", reason = "a library keeps no global state (LIB-8)" },
+    { path = "std::sync::atomic::AtomicUsize", reason = "a library keeps no global state (LIB-8)" },
+    { path = "std::sync::atomic::AtomicPtr", reason = "a library keeps no global state (LIB-8)" },
+]
 
 # BASE-5: the standard-stream macros. BASE-7: countersign's only error crate
 # is thiserror, which has no untyped-error macro.
@@ -99,4 +133,13 @@ disallowed-macros = [
     { path = "std::eprintln", reason = "write through crumbkit's output, or log through tracing" },
     { path = "std::print", reason = "write through crumbkit's output" },
     { path = "std::eprint", reason = "write through crumbkit's output, or log through tracing" },
+    # LIB-8: a library keeps no global state.
+    { path = "std::thread_local", reason = "a library keeps no global state (LIB-8)" },
+    # SVC-9: log through tracing.
+    { path = "log::trace", reason = "log through tracing, with each value as a field", allow-invalid = true },
+    { path = "log::debug", reason = "log through tracing, with each value as a field", allow-invalid = true },
+    { path = "log::info", reason = "log through tracing, with each value as a field", allow-invalid = true },
+    { path = "log::warn", reason = "log through tracing, with each value as a field", allow-invalid = true },
+    { path = "log::error", reason = "log through tracing, with each value as a field", allow-invalid = true },
+    { path = "log::log", reason = "log through tracing, with each value as a field", allow-invalid = true },
 ]

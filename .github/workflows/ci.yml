@@ -30,7 +30,7 @@ jobs:
     if: github.event_name != 'schedule'
     permissions:
       contents: read # The shared lane's actions/checkout reads the repository.
-    uses: crumbkit/rust-standards/.github/workflows/rust-lane.yml@7ad4ffecb47e47e3f975d8434d66f67a6d9697f6
+    uses: crumbkit/rust-standards/.github/workflows/rust-lane.yml@1fe58c69de9a1fee729d7c88bf60efa4da86f328
     with:
       library: true
       # The pull-request lane's time budget (BASE-25).

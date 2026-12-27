@@ -1,5 +1,9 @@
 //! A store wrapper that fails the next call of one chosen operation, as a
 //! crash at that point would.
+#![expect(
+    clippy::disallowed_types,
+    reason = "BASE-50: this test-support module holds the wrapper's lock, and lock.rs takes it"
+)]
 
 use std::future::Future;
 use std::sync::Mutex;

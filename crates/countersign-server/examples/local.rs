@@ -19,7 +19,7 @@ use std::process::ExitCode;
 
 use countersign_core::ids::{base64url, random};
 use countersign_core::memory::{DummyCredential, MemoryPasskeys, MemoryRequests};
-use countersign_core::{Limits, RequesterId, clock};
+use countersign_core::{Limits, RequesterId};
 use countersign_passkey::PasskeyVerifier;
 use countersign_server::{App, Backend, Config, Listeners, Requester};
 use jiff::tz::TimeZone;
@@ -64,10 +64,6 @@ fn options() -> Result<Options, String> {
 }
 
 /// Replaces the requester key file with `key`, readable by the owner only.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the example writes the one file countersign keeps, the requester key"
-)]
 fn write_key(path: &Path, key: &SecretString) -> std::io::Result<()> {
     if let Some(folder) = path.parent() {
         std::fs::DirBuilder::new()
@@ -80,12 +76,21 @@ fn write_key(path: &Path, key: &SecretString) -> std::io::Result<()> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(error),
     }
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the example writes the one file countersign keeps, the requester key"
+    )]
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
         .open(path)?;
-    file.write_all(key.expose_secret().as_bytes())?;
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "BASE-24: the example reads the requester key to write it to its 0600 file"
+    )]
+    let bytes = key.expose_secret().as_bytes();
+    file.write_all(bytes)?;
     file.sync_all()
 }
 
@@ -164,16 +169,21 @@ async fn main() -> ExitCode {
         Ok(app) => app,
         Err(error) => return fail(&error.to_string()),
     };
-    let Ok(code) = app.issue_setup_code(clock::now()).await else {
+    let Ok(code) = app.issue_setup_code(crumbkit_clock::timestamp()).await else {
         return fail("could not make a setup code");
     };
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "BASE-24: the example prints the setup code once on its terminal"
+    )]
+    let shown = code.secret().expose_secret();
     say(&format!(
         "countersign listens on 127.0.0.1:{port} and [::1]:{port}, holding only a dummy credential.\n\
          Open {enrol} and enter this setup code within 10 minutes; it works once:\n\n    {code}\n\n\
          The requester key is in {key_file}.",
         port = options.port,
         enrol = app.enrol_link(),
-        code = code.secret().expose_secret(),
+        code = shown,
         key_file = options.key_file.display(),
     ));
     drop(code);

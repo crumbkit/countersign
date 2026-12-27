@@ -155,5 +155,5 @@ async fn answer<S: Stores>(
         return app.finish(problem::TOO_LARGE.json());
     };
     let request = http::Request::from_parts(parts, body.to_bytes());
-    app.handle(request, countersign_core::clock::now()).await
+    app.handle(request, crumbkit_clock::timestamp()).await
 }

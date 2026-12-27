@@ -6,28 +6,38 @@
 //! current state, and its audit entry is part of it.
 
 use std::collections::HashMap;
+#[expect(
+    clippy::disallowed_types,
+    reason = "BASE-50: memory.rs holds each store's lock, and lock.rs takes it"
+)]
 use std::sync::Mutex;
 
 use jiff::Timestamp;
-use secrecy::{ExposeSecret as _, SecretString};
 use subtle::ConstantTimeEq as _;
 
 use crate::approval::VerifiedApproval;
-use crate::ids::{ChallengeId, Digest, RandomError, RequestId, RequesterId, base64url, random};
+use crate::ids::{ChallengeId, Digest, RequestId, RequesterId};
 use crate::limits::Limits;
 use crate::lock;
-use crate::release::{self, SealedRelease};
+use crate::release::SealedRelease;
 use crate::request::{AuditEntry, AuditEvent, End, NewRequest, Request};
 use crate::store::{
-    Action, ActionError, Challenge, CreateRefused, EnrolRefused, EnrolmentCheck, Passkeys,
-    Requests, StoreError, StoredPasskey, TransitionRefused,
+    Challenge, CreateRefused, EnrolRefused, EnrolmentCheck, Passkeys, Requests, StoreError,
+    StoredPasskey, TransitionRefused,
 };
 use countersign_contract::State;
+
+mod dummy;
+pub use dummy::DummyCredential;
 
 /// The requests, their challenges and their audit entries, in memory.
 #[derive(Debug)]
 pub struct MemoryRequests {
     limits: Limits,
+    #[expect(
+        clippy::disallowed_types,
+        reason = "BASE-50: this store holds its lock, and lock.rs takes it"
+    )]
     data: Mutex<RequestData>,
 }
 
@@ -75,10 +85,12 @@ impl MemoryRequests {
     /// An empty store that applies `limits`.
     #[must_use]
     pub fn new(limits: Limits) -> Self {
-        Self {
-            limits,
-            data: Mutex::new(RequestData::default()),
-        }
+        #[expect(
+            clippy::disallowed_types,
+            reason = "BASE-50: this store holds its lock, and lock.rs takes it"
+        )]
+        let data = Mutex::new(RequestData::default());
+        Self { limits, data }
     }
 }
 
@@ -258,6 +270,10 @@ impl Requests for MemoryRequests {
 /// memory.
 #[derive(Debug, Default)]
 pub struct MemoryPasskeys {
+    #[expect(
+        clippy::disallowed_types,
+        reason = "BASE-50: this store holds its lock, and lock.rs takes it"
+    )]
     data: Mutex<PasskeyData>,
 }
 
@@ -366,59 +382,6 @@ impl Passkeys for MemoryPasskeys {
             passkey.last_used = Some(now);
         }
         Ok(())
-    }
-}
-
-/// The dummy credential of slice 1: 32 random bytes made when the server
-/// starts, which an approval releases, encrypted to the request's key. Its
-/// Debug prints a placeholder.
-#[derive(Debug)]
-pub struct DummyCredential {
-    name: String,
-    value: SecretString,
-}
-
-impl DummyCredential {
-    /// The name every request for the dummy credential gives.
-    pub const NAME: &str = "COUNTERSIGN_DUMMY";
-
-    /// Makes the dummy credential's value.
-    ///
-    /// # Errors
-    ///
-    /// [`RandomError`] when the operating system gives no random bytes.
-    pub fn new() -> Result<Self, RandomError> {
-        Ok(Self {
-            name: Self::NAME.to_owned(),
-            value: SecretString::from(base64url(&random::<32>()?)),
-        })
-    }
-
-    /// The credential's name.
-    #[must_use]
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    /// The value, for a test that checks where it went.
-    #[cfg(feature = "testing")]
-    #[must_use]
-    pub const fn value(&self) -> &SecretString {
-        &self.value
-    }
-}
-
-impl Action for DummyCredential {
-    async fn perform(&self, request: &Request) -> Result<SealedRelease, ActionError> {
-        if request.asked.credential != self.name {
-            return Err(ActionError::UnknownCredential);
-        }
-        release::seal(
-            &request.asked.public_key,
-            &request.id,
-            self.value.expose_secret().as_bytes(),
-        )
-        .map_err(|_| ActionError::Seal)
     }
 }
 

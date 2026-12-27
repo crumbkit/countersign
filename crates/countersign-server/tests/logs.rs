@@ -8,6 +8,7 @@
     clippy::indexing_slicing,
     reason = "an integration test fails by panicking, and clippy's test allowances cover only #[test] functions, not their helpers"
 )]
+#![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
 
 #[path = "server/harness.rs"]
 #[expect(
@@ -28,6 +29,10 @@ use harness::{MAC_KEY, ORIGIN, Server, now};
 
 /// A writer that keeps every log line in memory.
 #[derive(Clone, Default)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "test code: the capture's lock guards one buffer that each log line extends in one step"
+)]
 struct Captured(Arc<Mutex<Vec<u8>>>);
 
 impl Write for Captured {

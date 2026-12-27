@@ -20,9 +20,14 @@ rust-version = "1.100.1"
 publish = false
 
 [workspace.dependencies]
+# The request and answer types that the server and the command share.
 countersign-contract = { path = "crates/countersign-contract", version = "0.1.0" }
+# Request states, the store traits and the in-memory stores.
 countersign-core = { path = "crates/countersign-core", version = "0.1.0" }
+# Passkey registration and checks over webauthn-rs, for the example
+# server and the tests.
 countersign-passkey = { path = "crates/countersign-passkey", version = "0.1.0" }
+# The HTTP server, which the command's end-to-end tests start.
 countersign-server = { path = "crates/countersign-server", version = "0.1.0" }
 
 # base64url for request IDs, keys, setup codes and the release.
@@ -47,31 +52,49 @@ hmac = { version = "0.13.0", features = ["zeroize"] }
 secrecy = "0.10.3"
 # Constant-time comparison of the requester key and the setup code.
 subtle = "2.6.1"
+# The clock's owner (BASE-5): every crate that reads the time reads it
+# through crumbkit_clock.
+crumbkit-clock = { version = "=0.9.5", features = ["jiff"] }
 # Times on every read (`now: Timestamp`), and the page's local times.
 jiff = { version = "1.0.0", default-features = false, features = ["std", "serde"] }
+# Reads and writes the JSON of requests, answers and stored state.
 serde = { version = "1.0.228", features = ["derive"] }
+# The JSON codec for serde.
 serde_json = "1.0.145"
+# The JSON Schemas of the documents that the command prints.
 schemars = { version = "1.2.3", features = ["derive"] }
+# Derives the typed errors of every crate (BASE-7).
 thiserror = "2.0.17"
 # Passkey registration and authentication, with user verification required.
 # The half-finished check state stays in the server's store, never in the
 # browser, which is why the danger-allow-state-serialisation feature is on.
 webauthn-rs = { version = "=0.6.3", default-features = false, features = ["danger-allow-state-serialisation"] }
+# The passkey relying party's origin, which webauthn-rs takes as a Url.
 url = "2.5.7"
 
 # The HTTP server, on Tokio.
 tokio = "1.48.0"
+# HTTP/1 serving on top of Tokio.
 hyper = "1.8.1"
+# Hyper's Tokio adapters for the server's connections.
 hyper-util = "0.1.18"
+# The request and response types that hyper uses.
 http = "1.4.0"
+# Reads and builds the bodies of requests and responses.
 http-body-util = "0.1.3"
+# The byte buffers of HTTP bodies.
 bytes = "1.11.0"
+# The server's structured logs (SVC-9).
 tracing = { version = "0.1.41", default-features = false, features = ["std"] }
+# Writes the example server's logs as text, and a test's capture of them.
 tracing-subscriber = { version = "0.3.20", default-features = false, features = ["fmt", "std"] }
 
 # The countersign command.
 clap = { version = "4.5.53", default-features = false, features = ["derive", "error-context", "help", "std", "suggestions", "usage"] }
+# Parses the countersign command's arguments and prints its results, as
+# crumbkit's standard asks.
 crumbkit = { version = "=0.9.5", features = ["derive"] }
+# The usage log and the `self` reports of the countersign command.
 crumbkit-usage = "=0.9.5"
 # The HTTP client of the countersign command, for http://localhost only, so
 # no TLS feature is on.
@@ -81,6 +104,7 @@ reqwest = { version = "0.13.5", default-features = false }
 crumbkit-test = "=0.9.5"
 # A software passkey drives the passkey tests in place of Touch ID.
 webauthn-authenticator-rs = { version = "=0.6.3", default-features = false, features = ["softpasskey"] }
+# Temporary folders for the key file and state in tests.
 tempfile = "3.23.0"
 # Test-only: the user-verification policy that a test lowers on the client
 # side, which webauthn-rs's prelude does not export.
@@ -137,6 +161,10 @@ match_wildcard_for_single_variants = "deny" # BASE-56
 missing_errors_doc = "deny"              # LIB-2
 missing_panics_doc = "deny"              # LIB-2
 must_use_candidate = "deny"              # LIB-3
+# LIB-9 is off while no countersign crate is published; the LIB-9
+# exception in rust-standards.toml says why and what ends it.
+exhaustive_structs = "allow"             # LIB-9
+exhaustive_enums = "allow"               # LIB-9
 
 # BASE-59 of crumbkit/rust-standards: development and test builds keep line
 # tables for the workspace's own code and no debug information for
