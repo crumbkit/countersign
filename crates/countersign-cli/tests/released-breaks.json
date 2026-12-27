@@ -1,0 +1,8 @@
+{
+  "unreleased": [
+    "countersign/request/v1",
+    "countersign/wait/v1",
+    "countersign/withdraw/v1"
+  ],
+  "breaks": []
+}
