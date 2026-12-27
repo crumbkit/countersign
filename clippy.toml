@@ -14,6 +14,9 @@
 #   and crates/countersign-server/src/listen.rs binds the listeners.
 # - The standard streams: crumbkit's output owns those of the countersign
 #   command; the example writes its setup code and log under #[expect].
+# - Test code: each crate root whose tests call these methods allows
+#   disallowed_methods under cfg(test) only (BASE-5). The test-support
+#   suites behind countersign-core's `testing` feature keep their #[expect].
 
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true

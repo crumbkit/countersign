@@ -7,6 +7,7 @@
     clippy::indexing_slicing,
     reason = "an integration test fails by panicking, and clippy's test allowances cover only #[test] functions, not their helpers"
 )]
+#![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
 
 mod server {
     mod browser;

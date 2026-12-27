@@ -14,6 +14,8 @@
 //! [`run`]. It exports the parser, the tool record and the codes, so the
 //! integration tests can pass them to crumbkit-test's checks.
 
+#![cfg_attr(test, allow(clippy::disallowed_methods, reason = "BASE-5: test code"))]
+
 mod cli;
 mod client;
 mod failure;
