@@ -513,19 +513,21 @@ async fn the_enrolment_routes_refuse_a_setup_code_while_a_passkey_is_enrolled() 
     assert_eq!(answer.code(), "countersign::passkeys::already_enrolled");
 }
 
-#[test]
-fn a_configuration_in_which_two_requesters_share_a_key_is_refused() {
+/// Builds the app with `requesters`, each an ID and a key.
+fn app_with(requesters: &[(&str, &str)]) -> Result<(), countersign_server::ConfigRefused> {
     use countersign_core::memory::{DummyCredential, MemoryPasskeys, MemoryRequests};
     use countersign_core::{Limits, RequesterId};
     use countersign_server::{App, Backend, Config, Requester};
-    let requester = |id: &str| Requester {
-        id: RequesterId(id.to_owned()),
-        label: id.to_owned(),
-        key: secrecy::SecretString::from(MAC_KEY),
-    };
     let config = Config {
         port: 8471,
-        requesters: vec![requester("mac"), requester("other")],
+        requesters: requesters
+            .iter()
+            .map(|(id, key)| Requester {
+                id: RequesterId((*id).to_owned()),
+                label: (*id).to_owned(),
+                key: secrecy::SecretString::from(*key),
+            })
+            .collect(),
         time_zone: jiff::tz::TimeZone::UTC,
         limits: Limits::SLICE_1,
     };
@@ -536,5 +538,31 @@ fn a_configuration_in_which_two_requesters_share_a_key_is_refused() {
         action: DummyCredential::new().unwrap(),
         credentials: vec![DummyCredential::NAME.to_owned()],
     };
-    assert!(App::new(config, backend).is_err());
+    App::new(config, backend).map(drop)
+}
+
+#[test]
+fn a_configuration_in_which_two_requesters_share_a_key_is_refused() {
+    assert_eq!(
+        app_with(&[("mac", MAC_KEY), ("other", MAC_KEY)]),
+        Err(countersign_server::ConfigRefused::SharedKey {
+            first: "mac".to_owned(),
+            second: "other".to_owned(),
+        })
+    );
+}
+
+#[test]
+fn a_configuration_in_which_two_requesters_share_an_id_is_refused() {
+    assert_eq!(
+        app_with(&[("mac", MAC_KEY), ("mac", OTHER_KEY)]),
+        Err(countersign_server::ConfigRefused::SharedId {
+            id: "mac".to_owned(),
+        })
+    );
+}
+
+#[test]
+fn a_configuration_whose_requesters_differ_in_id_and_key_is_accepted() {
+    assert_eq!(app_with(&[("mac", MAC_KEY), ("other", OTHER_KEY)]), Ok(()));
 }

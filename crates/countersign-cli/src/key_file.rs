@@ -1,5 +1,6 @@
-//! The requester key file, which the countersign server writes at start and
-//! which every tool call sends in its header. This module is the one place
+//! The requester key file, which the countersign server writes at start.
+//! Each tool call sends the key's name and a MAC of the call under the key
+//! in its headers, and never the key itself. This module is the one place
 //! where the countersign command reads a file.
 
 use std::path::{Path, PathBuf};
