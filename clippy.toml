@@ -3,8 +3,8 @@
 # baseline/clippy/library.toml and baseline/clippy/service.toml), each
 # reason naming its owning module.
 #
-# - The clock: crumbkit_clock owns it, and every crate reads the time through
-#   it (BASE-5). crates/countersign-core/src/clock.rs sleeps for every crate
+# - The clock: crumbkit_clock owns it, and every crate that reads the time
+#   reads it through crumbkit_clock (BASE-5). crates/countersign-core/src/clock.rs sleeps for every crate
 #   (BASE-11).
 # - Locks: crates/countersign-core/src/lock.rs takes every std::sync lock.
 #   memory.rs, the server's app.rs and the test-support store wrapper hold
@@ -82,6 +82,7 @@ disallowed-methods = [
     # BASE-11
     { path = "std::thread::sleep", reason = "wait for an observable signal, or sleep in countersign-core's clock.rs" },
     { path = "tokio::time::sleep", reason = "wait for an observable signal, or sleep in countersign-core's clock.rs", allow-invalid = true },
+    { path = "crumbkit_clock::pause", reason = "wait for an observable signal, or sleep in countersign-core's clock.rs", allow-invalid = true },
     # SVC-1: countersign-server's tasks.rs spawns every task and owns it.
     { path = "std::thread::spawn", reason = "spawn through countersign-server's tasks.rs, which joins or aborts" },
     { path = "tokio::spawn", reason = "spawn through countersign-server's tasks.rs, which joins or aborts", allow-invalid = true },

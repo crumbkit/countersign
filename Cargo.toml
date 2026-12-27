@@ -52,7 +52,8 @@ hmac = { version = "0.13.0", features = ["zeroize"] }
 secrecy = "0.10.3"
 # Constant-time comparison of the requester key and the setup code.
 subtle = "2.6.1"
-# The clock's owner (BASE-5): every crate reads the time through it.
+# The clock's owner (BASE-5): every crate that reads the time reads it
+# through crumbkit_clock.
 crumbkit-clock = { version = "=0.9.5", features = ["jiff"] }
 # Times on every read (`now: Timestamp`), and the page's local times.
 jiff = { version = "1.0.0", default-features = false, features = ["std", "serde"] }

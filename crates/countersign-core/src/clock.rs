@@ -1,7 +1,7 @@
 //! The one module of countersign that sleeps (BASE-11).
 //!
-//! crumbkit_clock owns the clock (BASE-5), so every crate reads the time
-//! with `crumbkit_clock::timestamp`. Code that a test must move through time
+//! crumbkit_clock owns the clock (BASE-5), so every crate that reads the
+//! time reads it with `crumbkit_clock::timestamp`. Code that a test must move through time
 //! takes `now` as an argument and leaves the reading to its caller.
 
 use std::time::Duration;

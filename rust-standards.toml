@@ -43,7 +43,7 @@ note = "The stores are MemoryRequests and MemoryPasskeys in memory.rs, behind th
 rule = "BASE-5"
 owners = ["crates/countersign-core/src/clock.rs", "crates/countersign-cli/src/key_file.rs", "crates/countersign-cli/src/client.rs", "crates/countersign-server/src/listen.rs"]
 checks = ["clippy disallowed_methods and disallowed_macros (clippy.toml)"]
-note = "crumbkit_clock owns the clock, and every crate reads the time with crumbkit_clock::timestamp. clock.rs sleeps for every crate. key_file.rs reads the one file that the command reads, the requester key, and the example writes it. client.rs owns the command's HTTP client and listen.rs binds the server's listeners. crumbkit's output owns the command's standard streams, apart from the one line with the approval link that flow.rs writes on standard error under #[expect] with a reason."
+note = "crumbkit_clock owns the clock, and every crate that reads the time reads it with crumbkit_clock::timestamp. clock.rs is listed as the owner of the sleep, which it does for every crate (BASE-11). key_file.rs reads the one file that the command reads, the requester key, and the example writes it. client.rs owns the command's HTTP client and listen.rs binds the server's listeners. crumbkit's output owns the command's standard streams, apart from the one line with the approval link that flow.rs writes on standard error under #[expect] with a reason."
 
 [[binding]]
 rule = "BASE-6"
