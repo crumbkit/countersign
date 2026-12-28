@@ -58,7 +58,8 @@ cargo run -p countersign-cli -- request --credential COUNTERSIGN_DUMMY \
 The link prints on standard error, and the value prints on standard output
 once the owner approves. `countersign wait <id>` prints a request's state,
 and `countersign withdraw <id>` ends a pending request. `countersign
-commands list` lists every command.
+commands list` lists each top-level group with the number of commands in
+it, and `countersign commands list --all` lists every command.
 
 ## Limits on requests
 
