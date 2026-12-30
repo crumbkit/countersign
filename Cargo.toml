@@ -54,7 +54,7 @@ secrecy = "0.10.3"
 subtle = "2.6.1"
 # The clock's owner (BASE-5): every crate that reads the time reads it
 # through crumbkit_clock.
-crumbkit-clock = { version = "=0.9.5", features = ["jiff"] }
+crumbkit-clock = { version = "=0.10.0", features = ["jiff"] }
 # Times on every read (`now: Timestamp`), and the page's local times.
 jiff = { version = "1.0.0", default-features = false, features = ["std", "serde"] }
 # Reads and writes the JSON of requests, answers and stored state.
@@ -93,15 +93,15 @@ tracing-subscriber = { version = "0.3.20", default-features = false, features = 
 clap = { version = "4.5.53", default-features = false, features = ["derive", "error-context", "help", "std", "suggestions", "usage"] }
 # Parses the countersign command's arguments and prints its results, as
 # crumbkit's standard asks.
-crumbkit = { version = "=0.9.5", features = ["derive"] }
+crumbkit = { version = "=0.10.0", features = ["derive"] }
 # The usage log and the `self` reports of the countersign command.
-crumbkit-usage = "=0.9.5"
+crumbkit-usage = "=0.10.0"
 # The HTTP client of the countersign command, for http://localhost only, so
 # no TLS feature is on.
 reqwest = { version = "0.13.5", default-features = false }
 
 # Test-only.
-crumbkit-test = "=0.9.5"
+crumbkit-test = "=0.10.0"
 # A software passkey drives the passkey tests in place of Touch ID.
 webauthn-authenticator-rs = { version = "=0.6.3", default-features = false, features = ["softpasskey"] }
 # Temporary folders for the key file and state in tests.
