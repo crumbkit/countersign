@@ -47,3 +47,6 @@
   Reload. A refusal because the request no longer waits reloads the page to
   show its state, and any other refusal shows the server's reason under the
   Approve button.
+- At a terminal that allows colour, a failure other than a usage error
+  prints its `error:` label in bold red, and each command under `Next:` is
+  bold. Text through a pipe and `--json` output stay the same.
