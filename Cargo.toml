@@ -15,7 +15,7 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/crumbkit/countersign"
 # LIB-4: the minimum supported Rust version equals the toolchain pin in
 # rust-toolchain.toml.
-rust-version = "1.100.1"
+rust-version = "1.101.0"
 # The first release does not publish to crates.io.
 publish = false
 
